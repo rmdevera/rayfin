@@ -145,10 +145,18 @@ Business Rule:
 
 One Monthly Update is permitted per Initiative per Reporting Month.
 
+`reportingMonth` is stored as the first day of the reporting month. For
+example, September 2026 is stored as `2026-09-01` and October 2026 is stored
+as `2026-10-01`.
+
 Future Application Constraint:
 
 Unique:
-(InitiativeID, ReportingMonth)
+`(initiative_id, reportingMonth)`
+
+The current `MonthlyUpdate` row is the authoritative current-state record. An
+existing record is edited rather than duplicated. `MonthlyUpdateHistory` will
+preserve prior revisions in a later phase.
 
 Rationale:
 
@@ -156,7 +164,8 @@ Workbook guidance states "one row per initiative per month".
 
 Workbook analysis identified several duplicate records which appear to be data quality issues rather than an intentional versioning mechanism.
 
-If revision history is required in future, implement an audit/version history capability rather than allowing multiple Monthly Update records for the same reporting month.
+This model documentation does not implement uniqueness validation, database
+indexes, or revision history. Those are follow-up implementation concerns.
 
 
 ---

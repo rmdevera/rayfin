@@ -176,6 +176,13 @@ relationships to the relevant dimensions. Keep RAG as a snapshot in
 `FactMonthlyUpdate`; calculate current portfolio KPIs from the latest update
 per initiative, not from historical rows.
 
+`MonthlyUpdate` is the authoritative current-state record at the grain of one
+Initiative per reporting month. Store `reportingMonth` as the first day of its
+month, such as `2026-09-01` or `2026-10-01`. Existing MonthlyUpdate records are
+edited rather than duplicated. `MonthlyUpdateHistory` will preserve revisions
+in a later phase; no history entity or runtime enforcement is implemented in
+the current model.
+
 ## Audit, export, and extensibility
 
 The entities include created/updated metadata for operational traceability. For

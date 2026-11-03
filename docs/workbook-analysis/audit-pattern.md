@@ -30,6 +30,13 @@ The reporting grain is therefore:
 one current MonthlyUpdate per Initiative per ReportingMonth
 ```
 
+For the current model contract, `reportingMonth` is normalized to the first
+calendar day of its month before storage or comparison. September 2026 is
+represented as `2026-09-01`; October 2026 is represented as `2026-10-01`.
+MonthlyUpdate records are edited in place rather than duplicated. The current
+row remains authoritative, while `MonthlyUpdateHistory` will preserve prior
+revisions in a later phase.
+
 ## Uniqueness Enforcement
 
 `ReportingMonth` must be normalized to the first calendar day of its month
