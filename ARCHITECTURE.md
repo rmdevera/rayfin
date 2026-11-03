@@ -89,8 +89,16 @@ that it agrees with `target_type`.
 
 `StageHistory` records lifecycle progression independently from `Milestone`.
 Each StageHistory record belongs to one Initiative, and each Initiative may
-have many StageHistory records. Allowed lifecycle stages are `Explore`,
-`Design`, `Deliver`, and `Close`.
+have many StageHistory records. The controlled workbook values are:
+
+- Status: `Backlog`, `Active`, `On-hold`, `Cancelled`, `Completed`
+- Type: `Change Initiative`, `Service Uplift`
+- Change scale: `Small`, `Medium`, `Large`
+- Lifecycle stage: `Explore`, `Design`, `Deliver`, `Closure`
+
+ExternalInitiative uses the same lifecycle stage and change-scale domains. The
+source `Stages` worksheet contains the legacy value `Close`; migration should
+map it to the canonical `Closure` value.
 
 ## Page and navigation structure
 

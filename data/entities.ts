@@ -25,10 +25,10 @@ export class Initiative implements AuditFields {
   @uuid() id!: string;
   @text({ max: 20, unique: true }) initiativeId!: string;
   @text({ max: 200 }) initiativeName!: string;
-  @set('Planned', 'Active', 'On Hold', 'Completed', 'Closed') status!: 'Planned' | 'Active' | 'On Hold' | 'Completed' | 'Closed';
-  @set('P&C', 'External', 'Regulatory', 'Technology', 'Other') type!: 'P&C' | 'External' | 'Regulatory' | 'Technology' | 'Other';
-  @text({ max: 100 }) currentStage!: string;
-  @set('Low', 'Medium', 'High', 'Transformational') changeScale!: 'Low' | 'Medium' | 'High' | 'Transformational';
+  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed') status!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+  @set('Change Initiative', 'Service Uplift') type!: 'Change Initiative' | 'Service Uplift';
+  @set('Explore', 'Design', 'Deliver', 'Closure') currentStage!: 'Explore' | 'Design' | 'Deliver' | 'Closure';
+  @set('Small', 'Medium', 'Large') changeScale!: 'Small' | 'Medium' | 'Large';
   @text({ max: 200 }) serviceCategory!: string;
   @text({ max: 200 }) pcCategory!: string;
   @text({ max: 200 }) theme!: string;
@@ -59,7 +59,7 @@ export class StageHistory implements AuditFields {
   @uuid() id!: string;
   @uuid() initiative_id!: string;
   @one(() => Initiative) initiative!: Initiative;
-  @set('Explore', 'Design', 'Deliver', 'Close') stage!: 'Explore' | 'Design' | 'Deliver' | 'Close';
+  @set('Explore', 'Design', 'Deliver', 'Closure') stage!: 'Explore' | 'Design' | 'Deliver' | 'Closure';
   @date() startDate!: Date;
   @date({ optional: true }) endDate?: Date;
   @date({ optional: true }) actualDate?: Date;
@@ -78,8 +78,8 @@ export class ExternalInitiative implements AuditFields {
   @text({ max: 200 }) externalInitiativeName!: string;
   @text({ max: 200 }) externalBusinessOwner!: string;
   @text({ max: 200 }) externalLead!: string;
-  @text({ max: 100 }) currentStage!: string;
-  @set('Low', 'Medium', 'High', 'Transformational') changeScale!: 'Low' | 'Medium' | 'High' | 'Transformational';
+  @set('Explore', 'Design', 'Deliver', 'Closure') currentStage!: 'Explore' | 'Design' | 'Deliver' | 'Closure';
+  @set('Small', 'Medium', 'Large') changeScale!: 'Small' | 'Medium' | 'Large';
   @text({ max: 4000 }) notes!: string;
   @date() createdAt!: Date;
   @date() updatedAt!: Date;

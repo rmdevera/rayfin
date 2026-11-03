@@ -32,6 +32,43 @@ EXT-###
 
 Must be unique.
 
+
+## Initiative Controlled Values
+
+The workbook lookup worksheets define the following canonical values:
+
+### Status
+
+- Backlog
+- Active
+- On-hold
+- Cancelled
+- Completed
+
+### Type
+
+- Change Initiative
+- Service Uplift
+
+### Change Scale
+
+- Small
+- Medium
+- Large
+
+### Lifecycle Stage
+
+- Explore
+- Design
+- Deliver
+- Closure
+
+These domains apply to Initiative. External Initiative uses the lifecycle stage
+and change-scale domains. The `Stages` worksheet contains the legacy stage value
+`Close`; map it to canonical `Closure` during migration. The separate
+`Lookup_MilestoneName` worksheet contains `Planning Accepted` and `Close`, but
+those are not additional Initiative lifecycle values.
+
 ---
 
 ## Dependency Types
