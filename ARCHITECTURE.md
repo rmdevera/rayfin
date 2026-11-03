@@ -22,8 +22,8 @@ erDiagram
   Initiative ||--o{ Dependency : owns
   Initiative ||--o{ InitiativeOutcome : measures
   Initiative ||--o{ InitiativeAlignment : aligns
-  Dependency }o..o{ ExternalInitiative : "relatedEntityId when external"
-  Dependency }o..o{ Initiative : "relatedEntityId when internal"
+  Dependency }o..o| ExternalInitiative : target_external_initiative_id
+  Dependency }o..o| Initiative : target_initiative_id
 
   Initiative {
     uuid id PK
@@ -46,10 +46,11 @@ erDiagram
   Dependency {
     uuid id PK
     uuid initiative_id FK
-    string relatedEntityType
-    string relatedEntityId
+    uuid target_initiative_id FK
+    uuid target_external_initiative_id FK
+    string target_type
     string criticality
-    boolean isOpen
+    string status
   }
   MonthlyUpdate {
     uuid id PK
@@ -79,8 +80,12 @@ The existing `InitiativeAlignment` and `InitiativeOutcome` child entities remain
 registered temporarily for migration compatibility and are not removed in this
 model correction. Rayfin currently does not support many-to-many relationships.
 Dependencies are intentionally polymorphic: one relationship cannot target both
-Initiative and ExternalInitiative. The API/function validation must verify that
-`relatedEntityId` exists in the table selected by `relatedEntityType`.
+Initiative and ExternalInitiative, so Dependency now exposes optional native
+relationships to each target type. `target_type` identifies which target is
+active. The legacy `relatedEntityType` and `relatedEntityId` fields remain
+temporarily for migration compatibility only. The API/function validation must
+eventually enforce that exactly one native target relationship is populated and
+that it agrees with `target_type`.
 
 `StageHistory` records lifecycle progression independently from `Milestone`.
 Each StageHistory record belongs to one Initiative, and each Initiative may

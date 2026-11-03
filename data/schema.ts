@@ -28,3 +28,8 @@ export type InitiativeMvpAttributes = Pick<
 	Initiative,
 	'serviceCategory' | 'pcCategory' | 'theme' | 'peopleOutcome'
 >;
+
+export type DependencyMvpAttributes = Pick<
+	Dependency,
+	'initiative_id' | 'target_initiative_id' | 'target_external_initiative_id' | 'target_type' | 'dependencyType' | 'criticality' | 'status' | 'notes'
+>;

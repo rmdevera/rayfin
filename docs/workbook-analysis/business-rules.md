@@ -76,9 +76,12 @@ The target must resolve to an existing record. A dependency must not target
 itself.
 
 Use `Open`, `Resolved`, or `Archived` as the authoritative dependency status.
-`isOpen` may be retained temporarily as a derived compatibility field during
-migration. `Archived = Yes` maps to `Archived`; a blank archive value does not
-by itself prove that the dependency is resolved.
+The Dependency model provides optional native relationships to Initiative and
+ExternalInitiative. Exactly one target relationship must be populated, and
+`target_type` must match that relationship. The legacy `relatedEntityType` and
+`relatedEntityId` fields are retained temporarily for migration compatibility.
+`Archived = Yes` maps to `Archived`; a blank archive value does not by itself
+prove that the dependency is resolved.
 
 
 ## Alignment Grain
