@@ -150,9 +150,22 @@ layer before enabling production writes:
 - Reject closure dates earlier than commissioned dates and actual milestone
   dates earlier than planned dates unless an explicit exception is recorded.
 
-The current `rayfin.yml` has functions disabled, so these rules are documented
-but not yet enforced server-side. Enabling `services.functions` and adding the
-validation/audit handlers is a required production step.
+The current `rayfin.yml` enables `services.functions` with the Rayfin 1.36.2
+requirements: an explicit `functions` path, an npm build command, and
+application authentication. The `functions/` package is scaffolded with
+`@microsoft/fabric-user-data-functions` 1.36.2 and currently registers no
+handlers. This enables subsequent server-side validation work without adding
+business logic to B1.
+
+The scaffold requires the Functions package to build with `npm run build`.
+Local function settings are ignored from source control. The server-side
+function host must be deployed and tested before production writes rely on its
+behavior.
+
+With B1 enabled, subsequent work can add server-side validation handlers for
+dependency targets, lifecycle stages, MonthlyUpdate uniqueness and RAG
+calculation, followed by authorization and audit workflows. None of those
+handlers are implemented in B1.
 
 ## Power BI semantic model
 
