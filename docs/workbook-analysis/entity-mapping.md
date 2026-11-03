@@ -10,6 +10,9 @@ Workbook source does not necessarily imply a one-to-one application entity.
 Note: 
 Schema CSV - Describe Workbook structure, not necessarily Final Rayfin Structure hence the workbook can have Alignment_categories and Outcome_Metrics but app puts these fields directly in Initiative
 
+The workbook's Stage History mapping is implemented by the `StageHistory` entity
+and its one-to-many relationship from Initiative.
+
 
 
 

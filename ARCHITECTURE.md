@@ -17,6 +17,7 @@ MSSQL lengths to avoid `NVARCHAR(MAX)` metadata problems.
 ```mermaid
 erDiagram
   Initiative ||--o{ MonthlyUpdate : reports
+  Initiative ||--o{ StageHistory : progresses
   Initiative ||--o{ Milestone : plans
   Initiative ||--o{ Dependency : owns
   Initiative ||--o{ InitiativeOutcome : measures
@@ -56,6 +57,14 @@ erDiagram
     date reportingMonth
     string overallRAG
   }
+  StageHistory {
+    uuid id PK
+    uuid initiative_id FK
+    string stage
+    date startDate
+    date endDate
+    date actualDate
+  }
   Milestone {
     uuid id PK
     uuid initiative_id FK
@@ -72,6 +81,11 @@ model correction. Rayfin currently does not support many-to-many relationships.
 Dependencies are intentionally polymorphic: one relationship cannot target both
 Initiative and ExternalInitiative. The API/function validation must verify that
 `relatedEntityId` exists in the table selected by `relatedEntityType`.
+
+`StageHistory` records lifecycle progression independently from `Milestone`.
+Each StageHistory record belongs to one Initiative, and each Initiative may
+have many StageHistory records. Allowed lifecycle stages are `Explore`,
+`Design`, `Deliver`, and `Close`.
 
 ## Page and navigation structure
 
@@ -135,6 +149,7 @@ Power BI queries with these names:
 | Semantic object | Source | Grain |
 | --- | --- | --- |
 | FactMonthlyUpdate | MonthlyUpdate | One initiative per reporting month |
+| FactStageHistory | StageHistory | One stage history record |
 | FactMilestone | Milestone | One milestone |
 | DimInitiative | Initiative | One initiative |
 | DimExternalInitiative | ExternalInitiative | One external initiative |

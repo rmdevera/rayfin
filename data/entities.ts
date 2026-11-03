@@ -46,10 +46,28 @@ export class Initiative implements AuditFields {
   @text({ max: 200 }) createdBy!: string;
   @text({ max: 200 }) updatedBy!: string;
   @many(() => MonthlyUpdate) monthlyUpdates?: MonthlyUpdate[];
+  @many(() => StageHistory) stageHistory?: StageHistory[];
   @many(() => Milestone) milestones?: Milestone[];
   @many(() => Dependency) dependencies?: Dependency[];
   @many(() => InitiativeOutcome) outcomes?: InitiativeOutcome[];
   @many(() => InitiativeAlignment) alignments?: InitiativeAlignment[];
+}
+
+@entity()
+@authenticated('*')
+export class StageHistory implements AuditFields {
+  @uuid() id!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @set('Explore', 'Design', 'Deliver', 'Close') stage!: 'Explore' | 'Design' | 'Deliver' | 'Close';
+  @date() startDate!: Date;
+  @date({ optional: true }) endDate?: Date;
+  @date({ optional: true }) actualDate?: Date;
+  @text({ max: 2000 }) notes!: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
 }
 
 @entity()
