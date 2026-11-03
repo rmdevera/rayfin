@@ -1,0 +1,17 @@
+# Node dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Temporary files
+.temp/
+
+# Local environment variables
+.env
+
+# Logs
+*.log
+
+# Rayfin deployment metadata
+.deployments.json

@@ -1,0 +1,8 @@
+﻿ColumnName,DataType,FutureEntity,FutureAttribute,Required,Description
+ExternalInitiativeID,String,ExternalInitiative,externalInitiativeId,Yes,Human-facing external initiative identifier in EXT-### format; unique business key.
+ExternalInitiativeName,String,ExternalInitiative,externalInitiativeName,Yes,Name of the external initiative tracked for dependency purposes.
+ExternalBusinessOwner,String,ExternalInitiative,externalBusinessOwner,Yes,Business owner accountable for the external initiative.
+ExternalLead,String,ExternalInitiative,externalLead,Yes,Lead responsible for the external initiative.
+Stage,String,ExternalInitiative,currentStage,Yes,Current delivery lifecycle stage of the external initiative.
+ChangeScale,String,ExternalInitiative,changeScale,Yes,Relative scale of change for the external initiative.
+Notes,String,ExternalInitiative,notes,No,Optional notes about the external initiative.

@@ -1,0 +1,7 @@
+ColumnName,DataType,FutureEntity,FutureAttribute,Required,Description
+ProjectSelector,String,Initiative,initiativeSelector,No,"Workbook lookup/display value combining the initiative ID and name; replaced by the Initiative relationship in Rayfin."
+InitiativeDescription,String,Initiative,description,No,"Description of the initiative and its intended scope."
+ProblemOpportunity,String,Initiative,problemOpportunity,No,"Problem, need, or opportunity that prompted the initiative."
+ChangeDescription,String,Initiative,changeDescription,No,"Description of the change the initiative is expected to deliver."
+ProjectID,String,Initiative,initiativeId,Yes,"Business identifier of the related P&C initiative in PRJ-### format."
+ProjectName,String,Initiative,initiativeName,No,"Denormalized initiative name from the workbook; resolved through the Initiative record in Rayfin."

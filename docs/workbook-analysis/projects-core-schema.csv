@@ -1,0 +1,11 @@
+﻿ColumnName,DataType,FutureEntity,FutureAttribute,Required,Description
+ProjectID,String,Initiative,initiativeId,Yes,"Human-facing initiative identifier in PRJ-### format; unique business key."
+ProjectName,String,Initiative,initiativeName,Yes,"Name of the P&C initiative."
+Status,String,Initiative,status,Yes,"Current initiative status, such as Active, Backlog, or Closed."
+Type,String,Initiative,type,Yes,"Initiative classification, such as Change Initiative or Service Uplift."
+Stage,String,Initiative,currentStage,Yes,"Current delivery lifecycle stage of the initiative."
+ChangeScale,String,Initiative,changeScale,Yes,"Relative scale of change, such as Small or Large."
+CommissionedDate,Date,Initiative,commissionedDate,No,"Date the initiative was commissioned; optional when not yet commissioned."
+ClosureDate,Date,Initiative,closureDate,No,"Date the initiative was or is expected to close; optional for open initiatives."
+PCBusinessOwner,String,Initiative,businessOwner,Yes,"P&C business owner accountable for the initiative."
+PCLead,String,Initiative,lead,Yes,"P&C delivery lead responsible for progressing the initiative."

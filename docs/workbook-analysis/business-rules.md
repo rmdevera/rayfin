@@ -1,0 +1,266 @@
+# Business Rules
+
+
+## Workbook Protection Rules
+
+Do not rename tabs or column headers without reviewing Power BI dependencies.
+
+Do not modify hidden formula fields.
+
+Use controlled dropdown values.
+
+Existing initiative IDs must not be changed.
+
+
+---
+
+## Initiative IDs
+
+Format:
+
+PRJ-###
+
+Must be unique.
+
+---
+
+## External Initiative IDs
+
+Format:
+
+EXT-###
+
+Must be unique.
+
+---
+
+## Dependency Types
+
+Allowed values:
+
+- Schedule
+- Data
+- Technology
+- Policy
+- Decision
+- Funding
+- Resource
+- Capability
+- External
+
+---
+
+## Dependency Criticality
+
+Low
+- Monitor only.
+
+Medium
+- Requires active management.
+
+High
+- Likely impact if unmanaged.
+
+Blocking
+- Currently preventing progress.
+
+
+## Dependency Targets and Status
+
+Dependencies are directed from a source Initiative to exactly one target:
+
+- an Initiative, or
+- an External Initiative.
+
+The target must resolve to an existing record. A dependency must not target
+itself.
+
+Use `Open`, `Resolved`, or `Archived` as the authoritative dependency status.
+`isOpen` may be retained temporarily as a derived compatibility field during
+migration. `Archived = Yes` maps to `Archived`; a blank archive value does not
+by itself prove that the dependency is resolved.
+
+
+## Alignment Grain
+
+The current workbook has one populated Alignment record per Initiative. Store
+the supported service category, P&C category, and theme as Initiative-level
+controlled attributes for MVP. Do not require `PriorityArea` until its source
+column, lookup values, and reporting meaning are confirmed.
+
+
+## Outcome Grain
+
+The current workbook has one controlled `PeopleOutcome` classification per
+Initiative. Store it as an Initiative-level controlled attribute for MVP.
+Target, actual, baseline, unit, owner, and measurement date are not workbook
+fields and must not be presented as managed metrics until benefit tracking is
+explicitly designed.
+
+---
+
+## Monthly Reporting
+
+Business Rule:
+
+One Monthly Update is permitted per Initiative per Reporting Month.
+
+Future Application Constraint:
+
+Unique:
+(InitiativeID, ReportingMonth)
+
+Rationale:
+
+Workbook guidance states "one row per initiative per month".
+
+Workbook analysis identified several duplicate records which appear to be data quality issues rather than an intentional versioning mechanism.
+
+If revision history is required in future, implement an audit/version history capability rather than allowing multiple Monthly Update records for the same reporting month.
+
+
+---
+
+## RAG Dimensions
+
+Monthly health reporting captures:
+
+- Delivery Confidence
+- Resourcing / Capacity
+- Dependencies / Decisions
+- Benefits / Change Impact
+
+These are the only RAG measures captured.
+
+---
+
+# RAG Guidance
+
+## Green
+
+Delivery is on track.
+
+Resources are available.
+
+Dependencies and decisions are managed.
+
+Benefits and change impacts are progressing as planned.
+
+---
+
+## Amber
+
+Requires attention.
+
+Examples:
+
+- Schedule slippage emerging
+- Resource or capability gaps developing
+- Dependencies or decisions becoming a risk
+- Benefits or adoption not fully defined
+
+---
+
+## Red
+
+Off track.
+
+Examples:
+
+- Delivery materially at risk
+- Critical resource shortage
+- Blocking dependency or decision
+- Benefits unlikely to be realised without intervention
+
+---
+
+## RAG Calculation
+
+OverallRAG is automatically calculated.
+
+Red overrides Amber and Green.
+
+Amber overrides Green.
+
+---
+
+## Overall RAG
+
+OverallRAG is system calculated.
+
+Users do not manually enter this value.
+
+Implementation approach to be confirmed from workbook formulas.
+
+
+---
+
+
+## Milestones
+
+Users must select approved milestone names from the drop-down list.
+
+Narrative text belongs in MilestoneNotes.
+
+
+---
+
+## Milestone Overdue
+
+A milestone is overdue when:
+
+PlannedDate < Today
+
+AND
+
+ActualDate is blank.
+
+---
+
+## Initiative Lifecycle Stages
+
+Allowed values:
+
+- Explore
+- Design
+- Deliver
+- Close
+
+Stages represent lifecycle progression and are not milestones.
+
+Each initiative may have multiple stage records over time.
+
+
+---
+
+## Milestone Management
+
+Current workbook state:
+
+Milestone information is recorded as free text within StageNotes and reporting fields.
+
+Future application state:
+
+Milestones will be managed as a structured entity.
+
+Benefits:
+
+- Overdue milestone reporting
+- Planned vs actual analysis
+- Notification support
+- Workflow automation
+- Dashboard reporting
+
+---
+
+## Project Selector
+
+Users select initiatives using ProjectSelector.
+
+Display format:
+
+PRJ-013 | P&C Service Performance Report
+
+Future implementation:
+
+Rayfin lookup relationship to Initiative.

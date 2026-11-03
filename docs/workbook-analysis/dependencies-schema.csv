@@ -1,0 +1,12 @@
+﻿ColumnName,DataType,FutureEntity,FutureAttribute,Required,Description
+ProjectSelector,String,Dependency,initiativeSelector,No,"Workbook lookup/display value combining the source project ID and name; replaced by the Initiative relationship in Rayfin."
+DependsOnSelector,String,Dependency,relatedEntitySelector,No,"Workbook lookup/display value combining the related initiative ID and name; replaced by the typed related-entity reference in Rayfin."
+DependencyType,String,Dependency,dependencyType,Yes,"Dependency classification, such as Data, Technology, Capability, or External."
+DependencyCriticality,String,Dependency,criticality,Yes,"Dependency severity: Low, Medium, High, or Blocking."
+Notes,String,Dependency,notes,No,"Optional explanation of the dependency or required action."
+ProjectID,String,Dependency,initiativeId,Yes,"Business identifier of the source P&C initiative in PRJ-### format."
+ProjectName,String,Dependency,initiativeName,No,"Denormalized source initiative name from the workbook; resolved through the Initiative relationship in Rayfin."
+DependsOnInitiativeType,String,Dependency,relatedEntityType,Yes,"Type of related entity, such as P&C Initiative or External Initiative."
+DependsOnInitiativeID,String,Dependency,relatedEntityId,Yes,"Business identifier of the related initiative or external initiative."
+DependsOnInitiativeName,String,Dependency,relatedEntityName,No,"Denormalized related initiative name from the workbook; resolved through the related entity in Rayfin."
+Archived,Boolean,Dependency,isOpen,No,"Workbook archive flag; map Archived = true to isOpen = false in the normalized model."

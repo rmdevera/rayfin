@@ -1,0 +1,9 @@
+ColumnName,DataType,FutureEntity,FutureAttribute,Required,Description
+ProjectSelector,String,InitiativeStage,initiativeSelector,No,"Workbook lookup/display value combining the initiative ID and name; replaced by the Initiative relationship in Rayfin."
+Stage,String,InitiativeStage,stage,Yes,"Lifecycle stage represented by this stage record."
+StartDate,Date,InitiativeStage,startDate,Yes,"Date the initiative entered the stage."
+EndDate,Date,InitiativeStage,endDate,No,"Planned or recorded date the initiative leaves the stage."
+ActualDate,Date,InitiativeStage,actualDate,No,"Actual completion date for the stage, when available."
+StageNotes,String,InitiativeStage,notes,No,"Optional notes about progress through the stage."
+ProjectID,String,InitiativeStage,initiativeId,Yes,"Business identifier of the related P&C initiative in PRJ-### format."
+ProjectName,String,InitiativeStage,initiativeName,No,"Denormalized initiative name from the workbook; resolved through the Initiative relationship in Rayfin."

@@ -1,0 +1,12 @@
+ColumnName,DataType,FutureEntity,FutureAttribute,Required,Description
+ProjectSelector,String,MonthlyUpdate,initiativeSelector,No,"Workbook lookup/display value combining the initiative ID and name; replaced by the Initiative relationship in Rayfin."
+ReportingMonth,Date,MonthlyUpdate,reportingMonth,Yes,"Month for which the health update is reported; one update is expected per initiative per month."
+DeliveryConfidenceRAG,String,MonthlyUpdate,deliveryConfidence,Yes,"Delivery confidence RAG value: Green, Amber, or Red."
+ResourcingCapacityRAG,String,MonthlyUpdate,resourcingCapacity,Yes,"Resourcing capacity RAG value: Green, Amber, or Red."
+DependenciesDecisionsRAG,String,MonthlyUpdate,dependenciesDecisions,Yes,"Dependencies and decisions RAG value: Green, Amber, or Red."
+BenefitsChangeImpactRAG,String,MonthlyUpdate,benefitsChangeImpact,Yes,"Benefits and change impact RAG value: Green, Amber, or Red."
+OverallRAG,String,MonthlyUpdate,overallRAG,Yes,"Calculated overall RAG: Red overrides Amber, and Amber overrides Green."
+OverallCommentary,String,MonthlyUpdate,commentary,No,"Commentary explaining the overall health position."
+KeyActionsNextMonth,String,MonthlyUpdate,nextActions,No,"Actions planned for the next reporting month."
+ProjectID,String,MonthlyUpdate,initiativeId,Yes,"Business identifier of the related P&C initiative in PRJ-### format."
+ProjectName,String,MonthlyUpdate,initiativeName,No,"Denormalized initiative name from the workbook; resolved through the Initiative relationship in Rayfin."

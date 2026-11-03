@@ -1,0 +1,11 @@
+{
+  "dependencies": {
+    "@microsoft/rayfin-client": "^1.36.2",
+    "@microsoft/rayfin-core": "^1.36.2",
+    "@microsoft/rayfin-data": "^1.36.2",
+    "@microsoft/rayfin-guide": "^1.36.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6"
+  }
+}

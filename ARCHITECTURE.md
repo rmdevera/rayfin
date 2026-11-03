@@ -1,0 +1,159 @@
+# P&C Initiative Portfolio Management
+
+## Architecture assessment
+
+The original project was a static workplan prototype. It had hard-coded rows,
+client-only search/filtering, and no data API calls. It could not be the system
+of record for the requested portfolio, dependency, milestone, monthly reporting,
+or security workflows.
+
+The Rayfin data model in `data/entities.ts` is now the normalized operational
+model. It uses UUID primary keys for Rayfin and business identifiers such as
+`PRJ-###` and `EXT-###` for human-facing IDs. All string fields have explicit
+MSSQL lengths to avoid `NVARCHAR(MAX)` metadata problems.
+
+## Entity model
+
+```mermaid
+erDiagram
+  Initiative ||--o{ MonthlyUpdate : reports
+  Initiative ||--o{ Milestone : plans
+  Initiative ||--o{ Dependency : owns
+  Initiative ||--o{ InitiativeOutcome : measures
+  Initiative ||--o{ InitiativeAlignment : aligns
+  Dependency }o..o{ ExternalInitiative : "relatedEntityId when external"
+  Dependency }o..o{ Initiative : "relatedEntityId when internal"
+
+  Initiative {
+    uuid id PK
+    string initiativeId UK
+    string initiativeName
+    string status
+    string currentStage
+    string businessOwner
+    string lead
+  }
+  ExternalInitiative {
+    uuid id PK
+    string externalInitiativeId UK
+    string externalInitiativeName
+  }
+  Dependency {
+    uuid id PK
+    uuid initiative_id FK
+    string relatedEntityType
+    string relatedEntityId
+    string criticality
+    boolean isOpen
+  }
+  MonthlyUpdate {
+    uuid id PK
+    uuid initiative_id FK
+    date reportingMonth
+    string overallRAG
+  }
+  Milestone {
+    uuid id PK
+    uuid initiative_id FK
+    date plannedDate
+    date actualDate
+  }
+```
+
+Rayfin currently does not support many-to-many relationships, so alignment is
+an explicit `InitiativeAlignment` child entity. Dependencies are intentionally
+polymorphic: one relationship cannot target both Initiative and
+ExternalInitiative. The API/function validation must verify that
+`relatedEntityId` exists in the table selected by `relatedEntityType`.
+
+## Page and navigation structure
+
+- **Executive Dashboard**: KPI tiles, stage/status distributions, dependency
+  risk, overdue milestones, and RAG distribution.
+- **Initiative Portfolio**: searchable grid with filters for status, stage,
+  owner, and theme; export action.
+- **Initiative Details**: Overview, Dependencies, Milestones, Monthly Updates,
+  Outcomes, and Alignment tabs.
+- **External Initiatives**: create, edit, search, and dependency usage.
+- **Dependency Dashboard**: blocking, high-criticality, and external views.
+- **Monthly Reporting**: latest RAG by initiative and create-update workflow.
+
+The primary navigation should be Dashboard, Portfolio, External Initiatives,
+Dependencies, Monthly Reporting, and Administration. Initiative details should
+open from both Portfolio and reporting tables, preserving the initiative ID in
+the route for shareable Fabric links.
+
+## Security model
+
+Rayfin's deployed data permissions currently expose `anonymous` and
+`authenticated` roles. The requested business roles should be mapped from Entra
+claims in the application and enforced by server-side policies/functions:
+
+| Business role | Allowed operations |
+| --- | --- |
+| Administrator | Full access and administration |
+| Portfolio Manager | Create/edit initiatives, monthly updates, milestones |
+| Business Owner | Update assigned initiatives |
+| Viewer | Read only |
+
+The model therefore defaults to authenticated access. Before production, add
+claim-aware policies for write operations and do not rely on hiding buttons for
+authorization. Person records are the application directory, not the source of
+truth for Entra identity claims.
+
+## Validation and derived values
+
+These rules belong in a Rayfin function or equivalent server-side validation
+layer before enabling production writes:
+
+- Validate `PRJ-###`, `EXT-###`, and dependency ID formats.
+- Validate dependency target existence and prevent self-dependencies.
+- Require a unique `(initiative_id, reportingMonth)` monthly update.
+- Calculate `overallRAG`: Red if any measure is Red, otherwise Amber if any
+  measure is Amber, otherwise Green. Ignore client-supplied values.
+- Flag a milestone as overdue when `plannedDate < today` and `actualDate` is
+  null. This should be calculated in queries/dashboard views rather than stored.
+- Reject closure dates earlier than commissioned dates and actual milestone
+  dates earlier than planned dates unless an explicit exception is recorded.
+
+The current `rayfin.yml` has functions disabled, so these rules are documented
+but not yet enforced server-side. Enabling `services.functions` and adding the
+validation/audit handlers is a required production step.
+
+## Power BI semantic model
+
+Use the operational entities as the source and expose curated SQL views or
+Power BI queries with these names:
+
+| Semantic object | Source | Grain |
+| --- | --- | --- |
+| FactMonthlyUpdate | MonthlyUpdate | One initiative per reporting month |
+| FactMilestone | Milestone | One milestone |
+| DimInitiative | Initiative | One initiative |
+| DimExternalInitiative | ExternalInitiative | One external initiative |
+| DimPerson | Person/Entra mapping | One person |
+| DimDate | DateDimension | One calendar date |
+| DimAlignment | InitiativeAlignment | One alignment record |
+| DimOutcome | InitiativeOutcome | One outcome |
+
+Use `initiative_id`, `reportingMonth`, `plannedDate`, and `actualDate` as
+relationships to the relevant dimensions. Keep RAG as a snapshot in
+`FactMonthlyUpdate`; calculate current portfolio KPIs from the latest update
+per initiative, not from historical rows.
+
+## Audit, export, and extensibility
+
+The entities include created/updated metadata for operational traceability. For
+Monthly Updates, the authoritative current row must be edited in place and
+each prior state appended to a dedicated `MonthlyUpdateHistory` entity. The
+full uniqueness, upsert, and revision workflow is specified in
+`docs/workbook-analysis/audit-pattern.md`. A reusable append-only `AuditEvent`
+store for all entities is a future-state extension, populated by a server-side
+function or database trigger with entity, record ID, actor, action, timestamp,
+and before/after payloads. Excel export should be a server-side or client
+typed-query export, with pagination for portfolios larger than 100 records.
+
+The normalized child entities leave room for future approval records,
+notifications, workflow state transitions, and configurable alignment
+taxonomies without changing the Initiative contract. Add those as separate
+entities and functions rather than adding workflow columns to the core table.

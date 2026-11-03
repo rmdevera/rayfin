@@ -1,0 +1,180 @@
+import {
+  authenticated,
+  boolean,
+  date,
+  decimal,
+  entity,
+  int,
+  many,
+  one,
+  set,
+  text,
+  uuid,
+} from '@microsoft/rayfin-core';
+
+type AuditFields = {
+  createdAt: Date;
+  updatedAt: Date;
+  createdBy: string;
+  updatedBy: string;
+};
+
+@entity()
+@authenticated('*')
+export class Initiative implements AuditFields {
+  @uuid() id!: string;
+  @text({ max: 20, unique: true }) initiativeId!: string;
+  @text({ max: 200 }) initiativeName!: string;
+  @set('Planned', 'Active', 'On Hold', 'Completed', 'Closed') status!: 'Planned' | 'Active' | 'On Hold' | 'Completed' | 'Closed';
+  @set('P&C', 'External', 'Regulatory', 'Technology', 'Other') type!: 'P&C' | 'External' | 'Regulatory' | 'Technology' | 'Other';
+  @text({ max: 100 }) currentStage!: string;
+  @set('Low', 'Medium', 'High', 'Transformational') changeScale!: 'Low' | 'Medium' | 'High' | 'Transformational';
+  @date({ optional: true }) commissionedDate?: Date;
+  @date({ optional: true }) closureDate?: Date;
+  @text({ max: 200 }) businessOwner!: string;
+  @text({ max: 200 }) lead!: string;
+  @text({ max: 4000 }) description!: string;
+  @text({ max: 4000 }) problemOpportunity!: string;
+  @text({ max: 4000 }) changeDescription!: string;
+  @text({ max: 4000 }) expectedBenefits!: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+  @many(() => MonthlyUpdate) monthlyUpdates?: MonthlyUpdate[];
+  @many(() => Milestone) milestones?: Milestone[];
+  @many(() => Dependency) dependencies?: Dependency[];
+  @many(() => InitiativeOutcome) outcomes?: InitiativeOutcome[];
+  @many(() => InitiativeAlignment) alignments?: InitiativeAlignment[];
+}
+
+@entity()
+@authenticated('*')
+export class ExternalInitiative implements AuditFields {
+  @uuid() id!: string;
+  @text({ max: 20, unique: true }) externalInitiativeId!: string;
+  @text({ max: 200 }) externalInitiativeName!: string;
+  @text({ max: 200 }) externalBusinessOwner!: string;
+  @text({ max: 200 }) externalLead!: string;
+  @text({ max: 100 }) currentStage!: string;
+  @set('Low', 'Medium', 'High', 'Transformational') changeScale!: 'Low' | 'Medium' | 'High' | 'Transformational';
+  @text({ max: 4000 }) notes!: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('*')
+export class Dependency implements AuditFields {
+  @uuid() id!: string;
+  @text({ max: 20, unique: true }) dependencyId!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @set('Initiative', 'External Initiative') relatedEntityType!: 'Initiative' | 'External Initiative';
+  @text({ max: 36 }) relatedEntityId!: string;
+  @set('Schedule', 'Data', 'Technology', 'Policy', 'Decision', 'Funding', 'Resource', 'Capability', 'External') dependencyType!: 'Schedule' | 'Data' | 'Technology' | 'Policy' | 'Decision' | 'Funding' | 'Resource' | 'Capability' | 'External';
+  @set('Low', 'Medium', 'High', 'Blocking') criticality!: 'Low' | 'Medium' | 'High' | 'Blocking';
+  @text({ max: 2000 }) notes!: string;
+  @boolean() isOpen!: boolean;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('*')
+export class Milestone implements AuditFields {
+  @uuid() id!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @text({ max: 200 }) milestoneName!: string;
+  @date() plannedDate!: Date;
+  @date({ optional: true }) actualDate?: Date;
+  @text({ max: 2000 }) milestoneNotes!: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('*')
+export class MonthlyUpdate implements AuditFields {
+  @uuid() id!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @date() reportingMonth!: Date;
+  @set('Green', 'Amber', 'Red') deliveryConfidence!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') resourcingCapacity!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') dependenciesDecisions!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') benefitsChangeImpact!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') overallRAG!: 'Green' | 'Amber' | 'Red';
+  @text({ max: 4000 }) commentary!: string;
+  @text({ max: 4000 }) nextActions!: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('*')
+export class InitiativeAlignment implements AuditFields {
+  @uuid() id!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @text({ max: 200 }) serviceCategory!: string;
+  @text({ max: 200 }) pCCategory!: string;
+  @text({ max: 200 }) theme!: string;
+  @text({ max: 200 }) priorityArea!: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('*')
+export class InitiativeOutcome implements AuditFields {
+  @uuid() id!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @text({ max: 200 }) outcomeName!: string;
+  @text({ max: 4000 }) outcomeDescription!: string;
+  @text({ max: 1000 }) successMeasure!: string;
+  @decimal({ optional: true }) targetValue?: number;
+  @decimal({ optional: true }) actualValue?: number;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('*')
+export class Person implements AuditFields {
+  @uuid() id!: string;
+  @text({ max: 200 }) displayName!: string;
+  @text({ max: 320, unique: true }) email!: string;
+  @set('Administrator', 'Portfolio Manager', 'Business Owner', 'Viewer') role!: 'Administrator' | 'Portfolio Manager' | 'Business Owner' | 'Viewer';
+  @boolean() isActive!: boolean;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 200 }) createdBy!: string;
+  @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('read')
+export class DateDimension {
+  @uuid() id!: string;
+  @date() date!: Date;
+  @int() year!: number;
+  @int() monthNumber!: number;
+  @text({ max: 20 }) monthName!: string;
+  @int() quarterNumber!: number;
+  @int() fiscalYear!: number;
+}

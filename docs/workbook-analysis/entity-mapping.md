@@ -1,0 +1,44 @@
+# P&C Initiative Portfolio Entity Mapping
+
+This mapping consolidates the workbook schema CSVs, worksheet reconciliation,
+and the `Stages` analysis into the proposed Rayfin domain model. Workbook
+selector and denormalized name columns are migration/display aids; the future
+application should use relationships to the owning Initiative or External
+Initiative records.
+
+| Future Entity | Business Purpose | Source Worksheet(s) | Key Fields | Relationships | MVP or Future Phase |
+| --- | --- | --- | --- | --- | --- |
+| **Initiative** | System-of-record record for a P&C-owned initiative, including identity, status, lifecycle position, ownership, change scale, dates, and narrative. | `Projects_Core`; `Descriptions` | `initiativeId` / ProjectID (`PRJ-###`), `initiativeName`, `status`, `type`, `currentStage`, `changeScale`, `businessOwner`, `lead`, `commissionedDate`, `closureDate`, `description`, `problemOpportunity`, `changeDescription` | One Initiative has many Stage History records, Milestones, Monthly Updates, Dependencies, Initiative Alignments, and Initiative Outcomes. | **MVP** |
+| **External Initiative** | Tracks non-P&C initiatives that are relevant to dependency management but are not owned by the P&C portfolio. | `External_Initiatives` | `externalInitiativeId` (`EXT-###`), `externalInitiativeName`, `externalBusinessOwner`, `externalLead`, `currentStage`, `changeScale`, `notes` | Can be the related target of a Dependency. It does not own P&C-specific updates, alignments, or outcomes in the MVP. | **MVP** |
+| **Stage History** | Records an Initiative's progression through lifecycle stages, including planned and actual stage timing and contextual notes. The workbook values are lifecycle stages, not standalone milestone events. | `Stages`; lifecycle values are supported by `Lookup_MilestoneName` despite that lookup's misleading name | `initiativeId`, `stage`, `startDate`, `endDate`, `actualDate`, `notes` | Many Stage History records belong to one Initiative. Stage values include `Explore`, `Design`, `Deliver`, and `Close`; `Planning Accepted` also exists in the lookup list. | **MVP** |
+| **Milestone** | Provides structured tracking for significant delivery events with planned and actual dates, status, and notes. This separates milestone reporting from lifecycle-stage history. | No dedicated worksheet exists. Initial migration candidates are milestone-like text in `Stages.StageNotes` and `Projects_AllFields.KeyDatesMilestones`. | `initiativeId`, `milestoneName`, `plannedDate`, `actualDate`, `milestoneNotes` | Many Milestones belong to one Initiative. A Milestone is not a Stage History record. | **Future Phase 1**, after MVP Stage History; recommended because the workbook embeds milestone content as unstructured text. |
+| **Monthly Update** | Stores one monthly health snapshot per Initiative for delivery, capacity, dependencies/decisions, benefits/change impact, commentary, and next actions. | `RAG_Reporting_History` | `initiativeId`, `reportingMonth`, `deliveryConfidence`, `resourcingCapacity`, `dependenciesDecisions`, `benefitsChangeImpact`, calculated `overallRAG`, `commentary`, `nextActions` | Many Monthly Updates belong to one Initiative. Enforce one record per Initiative per reporting month. | **MVP** |
+| **Dependency** | Records a directed relationship or constraint affecting an Initiative, including type, criticality, notes, target, and lifecycle status. | `Project_Dependencies`; `External_Initiatives` | `dependencyId`, `sourceInitiativeId`, `targetInitiativeId` or `targetExternalInitiativeId`, `dependencyType`, `criticality`, `status`, `notes` | One source Initiative owns many Dependencies. Exactly one validated target relationship must be populated. | **MVP**, with workflow fields such as due date and owner in a future phase |
+| **Initiative Alignment** | Stores the current initiative-level portfolio classifications used for slicing and grouping. | `Alignment_Categories`; related columns in `Projects_AllFields` | `serviceCategory`, `pCCategory`, `theme` on Initiative | Current workbook grain is one alignment row per Initiative. A child entity is deferred unless multiple, dated, or many-to-many assignments are approved. | **MVP** as Initiative attributes |
+| **Initiative Outcome** | Stores the controlled People Outcome classification currently assigned to an Initiative. | `Outcomes_Metrics`; narrative outcome content in `Projects_AllFields` | `peopleOutcome` on Initiative | Current workbook grain is one outcome classification per Initiative. A measurable benefit child is deferred until target/actual tracking is defined. | **MVP** as an Initiative attribute; **Future Phase 1** for measurable benefits |
+
+## Delivery Recommendation
+
+Implement **both Stage History and Milestone**, but sequence them deliberately:
+
+1. **MVP:** Initiative (including the supported alignment classifications and
+    People Outcome), External Initiative, Stage History, Monthly Update, and
+    Dependency with validated target relationships.
+2. **Future Phase 1:** Structured Milestone, dependency workflow fields, and
+    measurable benefit tracking. Reintroduce child Alignment or Outcome entities
+    only if their multiplicity and management requirements are confirmed.
+
+This preserves the current workbook's lifecycle history without losing the
+milestone information currently hidden in `StageNotes` and
+`Projects_AllFields.KeyDatesMilestones`. It also keeps milestone due-date and
+overdue reporting possible without parsing narrative text at query time.
+
+## Workbook Artifacts Not Mapped To Entities
+
+`Projects_AllFields` is a consolidated reporting view, not a transactional
+entity. `New_Project_Form` becomes an Initiative create screen. `Lookup_*`
+worksheets become controlled values, enum configuration, or live relationship
+selectors. `RAG_Guidance`, `Instructions`, `Validation_Audit`, and
+`Dropdown_Audit` are reference or reporting artifacts. `Removed`, `Sharn
+Workings`, and `Sharn Notes` are historical/temporary worksheets and should
+not become application tables.

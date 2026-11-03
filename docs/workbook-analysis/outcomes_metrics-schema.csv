@@ -1,0 +1,5 @@
+ColumnName,DataType,FutureEntity,FutureAttribute,Required,Description
+ProjectSelector,String,InitiativeOutcome,initiativeSelector,No,"Workbook lookup/display value combining the initiative ID and name; replaced by the Initiative relationship in Rayfin."
+PeopleOutcome,String,InitiativeOutcome,outcomeName,Yes,"People outcome expected from the initiative."
+ProjectID,String,InitiativeOutcome,initiativeId,Yes,"Business identifier of the related P&C initiative in PRJ-### format."
+ProjectName,String,InitiativeOutcome,initiativeName,No,"Denormalized initiative name from the workbook; resolved through the Initiative relationship in Rayfin."
