@@ -29,6 +29,10 @@ export class Initiative implements AuditFields {
   @set('P&C', 'External', 'Regulatory', 'Technology', 'Other') type!: 'P&C' | 'External' | 'Regulatory' | 'Technology' | 'Other';
   @text({ max: 100 }) currentStage!: string;
   @set('Low', 'Medium', 'High', 'Transformational') changeScale!: 'Low' | 'Medium' | 'High' | 'Transformational';
+  @text({ max: 200 }) serviceCategory!: string;
+  @text({ max: 200 }) pcCategory!: string;
+  @text({ max: 200 }) theme!: string;
+  @text({ max: 200 }) peopleOutcome!: string;
   @date({ optional: true }) commissionedDate?: Date;
   @date({ optional: true }) closureDate?: Date;
   @text({ max: 200 }) businessOwner!: string;

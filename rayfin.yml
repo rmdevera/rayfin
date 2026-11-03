@@ -28,4 +28,4 @@ services:
   storage:
     enabled: false
   functions:
-    enabled: false
+    enabled: true

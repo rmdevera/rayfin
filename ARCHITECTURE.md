@@ -30,6 +30,10 @@ erDiagram
     string initiativeName
     string status
     string currentStage
+    string serviceCategory
+    string pcCategory
+    string theme
+    string peopleOutcome
     string businessOwner
     string lead
   }
@@ -60,10 +64,13 @@ erDiagram
   }
 ```
 
-Rayfin currently does not support many-to-many relationships, so alignment is
-an explicit `InitiativeAlignment` child entity. Dependencies are intentionally
-polymorphic: one relationship cannot target both Initiative and
-ExternalInitiative. The API/function validation must verify that
+The MVP stores the current alignment and outcome classifications directly on
+Initiative as `serviceCategory`, `pcCategory`, `theme`, and `peopleOutcome`.
+The existing `InitiativeAlignment` and `InitiativeOutcome` child entities remain
+registered temporarily for migration compatibility and are not removed in this
+model correction. Rayfin currently does not support many-to-many relationships.
+Dependencies are intentionally polymorphic: one relationship cannot target both
+Initiative and ExternalInitiative. The API/function validation must verify that
 `relatedEntityId` exists in the table selected by `relatedEntityType`.
 
 ## Page and navigation structure
@@ -71,7 +78,7 @@ ExternalInitiative. The API/function validation must verify that
 - **Executive Dashboard**: KPI tiles, stage/status distributions, dependency
   risk, overdue milestones, and RAG distribution.
 - **Initiative Portfolio**: searchable grid with filters for status, stage,
-  owner, and theme; export action.
+  owner, theme, service category, and people outcome; export action.
 - **Initiative Details**: Overview, Dependencies, Milestones, Monthly Updates,
   Outcomes, and Alignment tabs.
 - **External Initiatives**: create, edit, search, and dependency usage.
@@ -133,8 +140,8 @@ Power BI queries with these names:
 | DimExternalInitiative | ExternalInitiative | One external initiative |
 | DimPerson | Person/Entra mapping | One person |
 | DimDate | DateDimension | One calendar date |
-| DimAlignment | InitiativeAlignment | One alignment record |
-| DimOutcome | InitiativeOutcome | One outcome |
+| DimAlignment | Initiative | Initiative-level alignment attributes |
+| DimOutcome | Initiative | Initiative-level People Outcome classification |
 
 Use `initiative_id`, `reportingMonth`, `plannedDate`, and `actualDate` as
 relationships to the relevant dimensions. Keep RAG as a snapshot in

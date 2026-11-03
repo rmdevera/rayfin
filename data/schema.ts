@@ -21,3 +21,8 @@ export type PncPortfolioSchema = {
 	Person: Person;
 	DateDimension: DateDimension;
 };
+
+export type InitiativeMvpAttributes = Pick<
+	Initiative,
+	'serviceCategory' | 'pcCategory' | 'theme' | 'peopleOutcome'
+>;
