@@ -76,6 +76,7 @@ export type AppFunctionsSchema = {
 			benefitsChangeImpact: string;
 			commentary: string;
 			nextActions: string;
+			expectedUpdatedAt?: string;
 		};
 		output: { id: string; initiative_id: string; reportingMonth: string; overallRAG: 'Green' | 'Amber' | 'Red' };
 	};

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
 	UserDataFunctionInvalidInputError,
 	UserDataFunctions,
@@ -72,6 +73,24 @@ type MonthlyUpdateRecord = IdentifierRecord & {
 	createdBy: string;
 	updatedBy: string;
 };
+type MonthlyUpdateHistoryRecord = {
+	historyId: string;
+	monthlyUpdate_id: string;
+	initiative_id: string;
+	reportingMonth: string;
+	versionNumber: number;
+	deliveryConfidence: 'Green' | 'Amber' | 'Red';
+	resourcingCapacity: 'Green' | 'Amber' | 'Red';
+	dependenciesDecisions: 'Green' | 'Amber' | 'Red';
+	benefitsChangeImpact: 'Green' | 'Amber' | 'Red';
+	overallRAG: 'Green' | 'Amber' | 'Red';
+	commentary: string;
+	nextActions: string;
+	changedAt: Date;
+	changedByObjectId: string;
+	changedByDisplayName: string;
+	changedByUPN: string;
+};
 
 type IdentifierDataSchema = {
 	Initiative: InitiativeRecord;
@@ -79,6 +98,7 @@ type IdentifierDataSchema = {
 	Dependency: DependencyRecord;
 	StageHistory: StageHistoryRecord;
 	MonthlyUpdate: MonthlyUpdateRecord;
+	MonthlyUpdateHistory: MonthlyUpdateHistoryRecord;
 };
 
 type IdentifierResult = { valid: true };
@@ -199,7 +219,10 @@ type StageHistoryUpdateInput = Partial<Omit<StageHistoryCreateInput, 'initiative
 type MonthlyUpdateFields = Pick<MonthlyUpdateRecord,
 	'initiative_id' | 'reportingMonth' | 'deliveryConfidence' | 'resourcingCapacity'
 	| 'dependenciesDecisions' | 'benefitsChangeImpact' | 'commentary' | 'nextActions'>;
-type MonthlyUpdateUpsertInput = Omit<MonthlyUpdateFields, 'reportingMonth'> & { reportingMonth: string };
+type MonthlyUpdateUpsertInput = Omit<MonthlyUpdateFields, 'reportingMonth'> & {
+	reportingMonth: string;
+	expectedUpdatedAt?: string;
+};
 
 type EntraAuthorizationConfiguration = {
 	issuer: string;
@@ -359,6 +382,17 @@ function getStringClaim(claims: Record<string, unknown>, claimName: string): str
 	return value.trim();
 }
 
+function getOptionalFirstStringClaim(claims: Record<string, unknown>, claimNames: string[]): string | undefined {
+	for (const claimName of claimNames) {
+		const value = claims[claimName];
+		if (typeof value === 'string' && value.trim().length > 0) {
+			return value.trim();
+		}
+	}
+
+	return undefined;
+}
+
 function getGroupClaims(claims: Record<string, unknown>): string[] {
 	const claimNames = claims._claim_names;
 	const hasGroupOverage = claims.hasgroups === true
@@ -429,6 +463,8 @@ function getConfiguredAuthorization(): EntraAuthorizationConfiguration {
 
 function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): {
 	principalId: string;
+	displayName?: string;
+	upn?: string;
 	roles: Set<AuthorizationRole>;
 } {
 	const claims = decodeJwtPayload(context.accessToken);
@@ -452,6 +488,8 @@ function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): {
 	}
 
 	const principalId = getStringClaim(claims, 'sub');
+	const displayName = getOptionalFirstStringClaim(claims, ['name', 'preferred_username', 'upn']);
+	const upn = getOptionalFirstStringClaim(claims, ['preferred_username', 'upn']);
 	const groups = getGroupClaims(claims);
 	const hasGroup = (groupName: keyof typeof mvpGroupNames): boolean => authorization.groupObjectIds[groupName].some(
 		(claimValue) => groups.includes(claimValue),
@@ -476,7 +514,7 @@ function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): {
 		reject('Access requires an approved P&C Rayfin role group.');
 	}
 
-	return { principalId, roles };
+	return { principalId, displayName, upn, roles };
 }
 
 function getConfiguredOwnershipMappings(): Readonly<Record<string, readonly string[]>> {
@@ -554,6 +592,8 @@ function isActionAllowed(
 
 type AuthorizedWrite = {
 	principalId: string;
+	displayName?: string;
+	upn?: string;
 	roles: Set<AuthorizationRole>;
 };
 
@@ -806,11 +846,54 @@ udf.func(
 			normalizeLookupValue(input.dependenciesDecisions, 'dependenciesDecisions', ragValues),
 			normalizeLookupValue(input.benefitsChangeImpact, 'benefitsChangeImpact', ragValues),
 		] as ('Green' | 'Amber' | 'Red')[];
+		const timestamp = new Date();
+		const { expectedUpdatedAt: submittedUpdatedAt, ...monthlyUpdateInput } = input;
+		if (existing[0]) {
+			if (!caller.displayName || !caller.upn) {
+				reject('The authenticated token must contain trusted display name and UPN claims for MonthlyUpdate history.');
+			}
+			if (!submittedUpdatedAt) {
+				reject('expectedUpdatedAt is required when updating an existing MonthlyUpdate.');
+			}
+			const submittedTimestamp = new Date(submittedUpdatedAt);
+			if (Number.isNaN(submittedTimestamp.getTime()) || submittedTimestamp.getTime() !== new Date(existing[0].updatedAt).getTime()) {
+				const currentHistory = await context.getDataClient().MonthlyUpdateHistory.where({
+					initiative_id: { eq: existing[0].initiative_id },
+					reportingMonth: { eq: existing[0].reportingMonth },
+				}).first(1000).execute();
+				const currentVersion = currentHistory.reduce((highest, record) => Math.max(highest, record.versionNumber), 0);
+				reject(`This Monthly Update has been modified by another user.\n\nCurrent Version: ${currentVersion}\nLast Updated: ${new Date(existing[0].updatedAt).toISOString()}\nUpdated By: ${caller.displayName}\n\nPlease reload before saving.`);
+			}
+
+			const history = await context.getDataClient().MonthlyUpdateHistory.where({
+				initiative_id: { eq: existing[0].initiative_id },
+				reportingMonth: { eq: existing[0].reportingMonth },
+			}).first(1000).execute();
+			const nextVersion = history.reduce((highest, record) => Math.max(highest, record.versionNumber), 0) + 1;
+			await context.getDataClient().MonthlyUpdateHistory.create({
+				historyId: randomUUID(),
+				monthlyUpdate_id: existing[0].id,
+				initiative_id: existing[0].initiative_id,
+				reportingMonth: existing[0].reportingMonth,
+				versionNumber: nextVersion,
+				deliveryConfidence: existing[0].deliveryConfidence,
+				resourcingCapacity: existing[0].resourcingCapacity,
+				dependenciesDecisions: existing[0].dependenciesDecisions,
+				benefitsChangeImpact: existing[0].benefitsChangeImpact,
+				overallRAG: existing[0].overallRAG,
+				commentary: existing[0].commentary,
+				nextActions: existing[0].nextActions,
+				changedAt: timestamp,
+				changedByObjectId: caller.principalId,
+				changedByDisplayName: caller.displayName,
+				changedByUPN: caller.upn,
+			});
+		}
 		const data = {
-			...input,
+			...monthlyUpdateInput,
 			reportingMonth,
 			overallRAG: calculateOverallRAG(componentRAG),
-			...auditFields(caller.principalId, new Date()),
+			...auditFields(caller.principalId, timestamp),
 		};
 		return existing[0]
 			? context.getDataClient().MonthlyUpdate.update({ id: existing[0].id }, data)
