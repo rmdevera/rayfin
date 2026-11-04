@@ -129,6 +129,29 @@
         }
       ],
       "contextAudiences": []
+    },
+    {
+      "functionName": "validateMonthlyUpdate",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "MonthlyUpdateValidationInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
     }
   ]
 }

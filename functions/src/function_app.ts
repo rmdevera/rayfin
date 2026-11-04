@@ -8,11 +8,16 @@ type IdentifierRecord = { id: string };
 type InitiativeRecord = IdentifierRecord & { initiativeId: string };
 type ExternalInitiativeRecord = IdentifierRecord & { externalInitiativeId: string };
 type DependencyRecord = IdentifierRecord & { dependencyId: string };
+type MonthlyUpdateRecord = IdentifierRecord & {
+	initiative_id: string;
+	reportingMonth: string;
+};
 
 type IdentifierDataSchema = {
 	Initiative: InitiativeRecord;
 	ExternalInitiative: ExternalInitiativeRecord;
 	Dependency: DependencyRecord;
+	MonthlyUpdate: MonthlyUpdateRecord;
 };
 
 type IdentifierResult = { valid: true };
@@ -63,6 +68,23 @@ type InitiativeClassificationValidationResult = {
 	pcCategory: string;
 	theme: string;
 	peopleOutcome: string;
+};
+
+type MonthlyUpdateValidationInput = {
+	initiative_id: string;
+	reportingMonth: string;
+	deliveryConfidence: string;
+	resourcingCapacity: string;
+	dependenciesDecisions: string;
+	benefitsChangeImpact: string;
+	overallRAG?: string;
+	monthlyUpdateRecordId?: string;
+};
+
+type MonthlyUpdateValidationResult = {
+	valid: true;
+	reportingMonth: string;
+	overallRAG: 'Green' | 'Amber' | 'Red';
 };
 
 const dependencyTypes = [
@@ -119,6 +141,7 @@ const peopleOutcomes = [
 	'Improved NPS',
 	'Decrease in Staff Inappropriate Behavior',
 ] as const;
+const ragValues = ['Green', 'Amber', 'Red'] as const;
 
 const udf = new UserDataFunctions();
 
@@ -156,6 +179,28 @@ function normalizeLookupValue(
 	}
 
 	return canonical;
+}
+
+function normalizeReportingMonth(value: string): string {
+	const timestamp = Date.parse(value);
+	if (!Number.isFinite(timestamp)) {
+		reject('reportingMonth must be a valid date.');
+	}
+
+	const date = new Date(timestamp);
+	return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-01`;
+}
+
+function calculateOverallRAG(ragValuesForUpdate: readonly ('Green' | 'Amber' | 'Red')[]): 'Green' | 'Amber' | 'Red' {
+	if (ragValuesForUpdate.includes('Red')) {
+		return 'Red';
+	}
+
+	if (ragValuesForUpdate.includes('Amber')) {
+		return 'Amber';
+	}
+
+	return 'Green';
 }
 
 udf.func(
@@ -385,5 +430,43 @@ udf.func(
 		),
 		peopleOutcome: normalizeLookupValue(input.peopleOutcome, 'peopleOutcome', peopleOutcomes),
 	}),
+	[],
+);
+
+udf.func(
+	'validateMonthlyUpdate',
+	async (
+		input: MonthlyUpdateValidationInput,
+		context: RayfinContext<IdentifierDataSchema>,
+	): Promise<MonthlyUpdateValidationResult> => {
+		if (!input.initiative_id) {
+			reject('initiative_id is required.');
+		}
+
+		const reportingMonth = normalizeReportingMonth(input.reportingMonth);
+		const componentRAG = [
+			normalizeLookupValue(input.deliveryConfidence, 'deliveryConfidence', ragValues),
+			normalizeLookupValue(input.resourcingCapacity, 'resourcingCapacity', ragValues),
+			normalizeLookupValue(input.dependenciesDecisions, 'dependenciesDecisions', ragValues),
+			normalizeLookupValue(input.benefitsChangeImpact, 'benefitsChangeImpact', ragValues),
+		] as ('Green' | 'Amber' | 'Red')[];
+		const overallRAG = calculateOverallRAG(componentRAG);
+
+		const existing = await context
+			.getDataClient()
+			.MonthlyUpdate
+			.where({
+				initiative_id: { eq: input.initiative_id },
+				reportingMonth: { eq: reportingMonth },
+			})
+			.first(2)
+			.execute();
+
+		if (existing.some((record) => record.id !== input.monthlyUpdateRecordId)) {
+			reject('Only one Monthly Update is permitted per Initiative and reporting month.');
+		}
+
+		return { valid: true, reportingMonth, overallRAG };
+	},
 	[],
 );

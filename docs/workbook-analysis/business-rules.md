@@ -206,7 +206,7 @@ One Monthly Update is permitted per Initiative per Reporting Month.
 example, September 2026 is stored as `2026-09-01` and October 2026 is stored
 as `2026-10-01`.
 
-Future Application Constraint:
+Required Database Constraint:
 
 Unique:
 `(initiative_id, reportingMonth)`
@@ -221,8 +221,16 @@ Workbook guidance states "one row per initiative per month".
 
 Workbook analysis identified several duplicate records which appear to be data quality issues rather than an intentional versioning mechanism.
 
-This model documentation does not implement uniqueness validation, database
-indexes, or revision history. Those are follow-up implementation concerns.
+B6 validates the uniqueness intent before a write, but does not create the
+database constraint yet. The required database uniqueness constraint remains
+`(initiative_id, reportingMonth)`. B6 also normalizes the supplied month to the
+first day, validates all four component RAG values, and calculates
+`overallRAG` server-side using Red > Amber > Green. A client-supplied
+`overallRAG` is never authoritative.
+
+Future upsert behavior will locate the current row by Initiative and normalized
+reporting month, create it when absent, and edit it when present. Concurrency
+handling and the database uniqueness guard remain future work.
 
 
 ---
@@ -296,7 +304,9 @@ OverallRAG is system calculated.
 
 Users do not manually enter this value.
 
-Implementation approach to be confirmed from workbook formulas.
+The B6 validator returns the calculated value. For example, Red + Green +
+Green + Green returns Red; Amber + Green + Green + Green returns Amber; four
+Green values return Green.
 
 
 ---

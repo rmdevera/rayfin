@@ -187,6 +187,13 @@ returns canonical values. Unknown lookup values are rejected. `PriorityArea`,
 outcome descriptions, success measures, target values, and actual values are
 outside B5 scope.
 
+B6 adds `validateMonthlyUpdate`, which normalizes `reportingMonth` to the first
+day of its month, validates the four component RAG values, checks uniqueness
+intent at `(initiative_id, reportingMonth)`, and calculates `overallRAG` as
+Red > Amber > Green. Any client-supplied `overallRAG` is ignored. B6 does not
+create a database index, perform an upsert, write history or audit records,
+authorize callers, or handle concurrent writes.
+
 ## Power BI semantic model
 
 Use the operational entities as the source and expose curated SQL views or
@@ -212,9 +219,10 @@ per initiative, not from historical rows.
 `MonthlyUpdate` is the authoritative current-state record at the grain of one
 Initiative per reporting month. Store `reportingMonth` as the first day of its
 month, such as `2026-09-01` or `2026-10-01`. Existing MonthlyUpdate records are
-edited rather than duplicated. `MonthlyUpdateHistory` will preserve revisions
-in a later phase; no history entity or runtime enforcement is implemented in
-the current model.
+edited rather than duplicated. B6 validates this intent; a future upsert
+operation will implement the create-or-edit behavior. `MonthlyUpdateHistory`
+will preserve revisions in a later phase; no history entity or database
+uniqueness index is implemented in the current model.
 
 ## Audit, export, and extensibility
 

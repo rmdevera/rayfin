@@ -10,6 +10,21 @@ The application must maintain one authoritative `MonthlyUpdate` record for each
 successful update, the prior state must be appended to an immutable
 `MonthlyUpdateHistory` record.
 
+## B6 validation boundary
+
+B6 currently validates the write intent without implementing the write
+operation. It normalizes `reportingMonth` to the first day of the month,
+checks the four component RAG values, calculates `overallRAG` using Red > Amber
+> Green, and checks for an existing row at
+`(initiative_id, reportingMonth)`. A supplied `overallRAG` is ignored in favor
+of the server-calculated value.
+
+The required database uniqueness constraint is `(initiative_id,
+reportingMonth)`, but B6 does not create an index. The future upsert operation
+must locate the normalized current row, create it when absent, and edit it when
+present. Concurrency locking, history writes, audit writes, authorization, and
+UI behavior remain outside B6.
+
 ## Capability Review
 
 The installed Rayfin packages are version `1.36.2`. The documented Rayfin core

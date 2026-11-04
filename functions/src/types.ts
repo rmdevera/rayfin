@@ -66,4 +66,21 @@ export type AppFunctionsSchema = {
 			peopleOutcome: string;
 		};
 	};
+	validateMonthlyUpdate: {
+		input: {
+			initiative_id: string;
+			reportingMonth: string;
+			deliveryConfidence: string;
+			resourcingCapacity: string;
+			dependenciesDecisions: string;
+			benefitsChangeImpact: string;
+			overallRAG?: string;
+			monthlyUpdateRecordId?: string;
+		};
+		output: {
+			valid: true;
+			reportingMonth: string;
+			overallRAG: 'Green' | 'Amber' | 'Red';
+		};
+	};
 };
