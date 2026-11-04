@@ -17,6 +17,19 @@
  */
 
 export type AppFunctionsSchema = {
+	authorizeMvpAction: {
+		input: {
+			resource: 'Initiative' | 'ExternalInitiative' | 'StageHistory' | 'Dependency' | 'MonthlyUpdate' | 'MonthlyUpdateHistory';
+			action: 'Create' | 'Read' | 'Update' | 'Archive' | 'Delete';
+			initiative_id?: string;
+		};
+		output: {
+			valid: true;
+			allowed: true;
+			role: 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer';
+			principalId: string;
+		};
+	};
 	validateInitiativeIdentifier: {
 		input: { initiativeId: string; initiativeRecordId?: string };
 		output: { valid: true };

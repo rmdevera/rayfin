@@ -357,6 +357,35 @@ ordering. It does not synchronize `Initiative.currentStage` and does not yet
 detect overlapping StageHistory periods. Future overlap validation should
 prevent conflicting periods for the same Initiative.
 
+## MVP Authorization (B7)
+
+The application boundary is membership in the Entra group
+`SG-PC-Rayfin-Users`. A caller must also belong to one or more approved role
+groups: `SG-PC-Rayfin-Portfolio-Administrators`,
+`SG-PC-Rayfin-Initiative-Owners`, or `SG-PC-Rayfin-Viewers`.
+
+`Portfolio Administrator` is the canonical administrative role. Portfolio
+Administrators have portfolio-wide access. Initiative Owners may create
+Initiatives, read the full portfolio, and create or update assigned
+Initiatives, Monthly Updates, Dependencies, and StageHistory. Viewers may read
+the full P&C portfolio only. External Initiatives use the same visibility
+rules as Initiatives.
+
+Authorization is resolved from validated token claims and controlled
+server-side ownership mappings. The mapping is keyed by Initiative identifier
+and Entra principal ID. Free-text `businessOwner`, `lead`, and email fields are
+display/accountability data only and are never authorization keys. The same
+source-Initiative ownership rule applies to Dependencies, Monthly Updates, and
+StageHistory.
+
+B7 exposes `authorizeMvpAction` for the resource/action matrix. It requires the
+P&C Users group, maps approved group claims to the three MVP roles, and rejects
+unsupported `MonthlyUpdateHistory` operations. Group claim values and
+ownership mappings are server configuration, not client input. The
+authorization function is a foundation for write handlers; existing data
+entities remain broadly authenticated until production data policies and write
+paths are narrowed.
+
 
 ---
 

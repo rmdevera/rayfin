@@ -87,6 +87,29 @@ type MonthlyUpdateValidationResult = {
 	overallRAG: 'Green' | 'Amber' | 'Red';
 };
 
+type AuthorizationRole = 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer';
+type AuthorizationResource =
+	| 'Initiative'
+	| 'ExternalInitiative'
+	| 'StageHistory'
+	| 'Dependency'
+	| 'MonthlyUpdate'
+	| 'MonthlyUpdateHistory';
+type AuthorizationAction = 'Create' | 'Read' | 'Update' | 'Archive' | 'Delete';
+
+type MvpAuthorizationInput = {
+	resource: AuthorizationResource;
+	action: AuthorizationAction;
+	initiative_id?: string;
+};
+
+type MvpAuthorizationResult = {
+	valid: true;
+	allowed: true;
+	role: AuthorizationRole;
+	principalId: string;
+};
+
 const dependencyTypes = [
 	'Schedule',
 	'Data',
@@ -142,6 +165,18 @@ const peopleOutcomes = [
 	'Decrease in Staff Inappropriate Behavior',
 ] as const;
 const ragValues = ['Green', 'Amber', 'Red'] as const;
+const mvpGroupNames = {
+	users: 'SG-PC-Rayfin-Users',
+	portfolioAdministrators: 'SG-PC-Rayfin-Portfolio-Administrators',
+	initiativeOwners: 'SG-PC-Rayfin-Initiative-Owners',
+	viewers: 'SG-PC-Rayfin-Viewers',
+} as const;
+const defaultGroupClaimValues: Readonly<Record<string, readonly string[]>> = {
+	[mvpGroupNames.users]: [mvpGroupNames.users],
+	[mvpGroupNames.portfolioAdministrators]: [mvpGroupNames.portfolioAdministrators],
+	[mvpGroupNames.initiativeOwners]: [mvpGroupNames.initiativeOwners],
+	[mvpGroupNames.viewers]: [mvpGroupNames.viewers],
+};
 
 const udf = new UserDataFunctions();
 
@@ -202,6 +237,202 @@ function calculateOverallRAG(ragValuesForUpdate: readonly ('Green' | 'Amber' | '
 
 	return 'Green';
 }
+
+function decodeJwtPayload(accessToken: string): Record<string, unknown> {
+	const payload = accessToken.split('.')[1];
+	if (!payload) {
+		reject('The authenticated token does not contain a claims payload.');
+	}
+
+	try {
+		const decoded = Buffer.from(payload, 'base64url').toString('utf8');
+		const claims: unknown = JSON.parse(decoded);
+		if (!claims || typeof claims !== 'object' || Array.isArray(claims)) {
+			reject('The authenticated token claims are invalid.');
+		}
+
+		return claims as Record<string, unknown>;
+	} catch {
+		reject('The authenticated token claims are invalid.');
+	}
+}
+
+function getStringClaim(claims: Record<string, unknown>, claimName: string): string {
+	const value = claims[claimName];
+	if (typeof value !== 'string' || value.length === 0) {
+		reject(`The authenticated token is missing ${claimName}.`);
+	}
+
+	return value;
+}
+
+function getGroupClaims(claims: Record<string, unknown>): string[] {
+	const groups = claims.groups;
+	if (!Array.isArray(groups) || groups.some((group) => typeof group !== 'string')) {
+		reject('The authenticated token is missing supported Entra group claims.');
+	}
+
+	return groups as string[];
+}
+
+function getConfiguredGroupClaimValues(): Readonly<Record<string, readonly string[]>> {
+	const configured = process.env.RAYFIN_ENTRA_GROUP_CLAIM_VALUES;
+	if (!configured) {
+		return defaultGroupClaimValues;
+	}
+
+	try {
+		const parsed: unknown = JSON.parse(configured);
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			reject('RAYFIN_ENTRA_GROUP_CLAIM_VALUES must be a JSON object.');
+		}
+
+		const values = parsed as Record<string, unknown>;
+		const result: Record<string, readonly string[]> = {};
+		for (const groupName of Object.values(mvpGroupNames)) {
+			const claimValues = values[groupName];
+			if (!Array.isArray(claimValues) || claimValues.some((value) => typeof value !== 'string')) {
+				reject(`RAYFIN_ENTRA_GROUP_CLAIM_VALUES must define ${groupName} as a string array.`);
+			}
+
+			result[groupName] = claimValues as string[];
+		}
+
+		return result;
+	} catch (error) {
+		if (error instanceof UserDataFunctionInvalidInputError) {
+			throw error;
+		}
+
+		reject('RAYFIN_ENTRA_GROUP_CLAIM_VALUES is not valid JSON.');
+	}
+}
+
+function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): {
+	principalId: string;
+	roles: Set<AuthorizationRole>;
+} {
+	const claims = decodeJwtPayload(context.accessToken);
+	const principalId = getStringClaim(claims, 'sub');
+	const groups = getGroupClaims(claims);
+	const configuredGroups = getConfiguredGroupClaimValues();
+	const hasGroup = (groupName: string): boolean => configuredGroups[groupName].some(
+		(claimValue) => groups.includes(claimValue),
+	);
+
+	if (!hasGroup(mvpGroupNames.users)) {
+		reject('Access requires membership in SG-PC-Rayfin-Users.');
+	}
+
+	const roles = new Set<AuthorizationRole>();
+	if (hasGroup(mvpGroupNames.portfolioAdministrators)) {
+		roles.add('Portfolio Administrator');
+	}
+	if (hasGroup(mvpGroupNames.initiativeOwners)) {
+		roles.add('Initiative Owner');
+	}
+	if (hasGroup(mvpGroupNames.viewers)) {
+		roles.add('Viewer');
+	}
+
+	if (roles.size === 0) {
+		reject('Access requires an approved P&C Rayfin role group.');
+	}
+
+	return { principalId, roles };
+}
+
+function getConfiguredOwnershipMappings(): Readonly<Record<string, readonly string[]>> {
+	const configured = process.env.RAYFIN_INITIATIVE_OWNERSHIP_MAP;
+	if (!configured) {
+		return {};
+	}
+
+	try {
+		const parsed: unknown = JSON.parse(configured);
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			reject('RAYFIN_INITIATIVE_OWNERSHIP_MAP must be a JSON object.');
+		}
+
+		const result: Record<string, readonly string[]> = {};
+		for (const [initiativeId, ownerIds] of Object.entries(parsed as Record<string, unknown>)) {
+			if (!Array.isArray(ownerIds) || ownerIds.some((ownerId) => typeof ownerId !== 'string')) {
+				reject(`RAYFIN_INITIATIVE_OWNERSHIP_MAP must define ${initiativeId} as a string array.`);
+			}
+
+			result[initiativeId] = ownerIds as string[];
+		}
+
+		return result;
+	} catch (error) {
+		if (error instanceof UserDataFunctionInvalidInputError) {
+			throw error;
+		}
+
+		reject('RAYFIN_INITIATIVE_OWNERSHIP_MAP is not valid JSON.');
+	}
+}
+
+function isOwnedInitiative(principalId: string, initiativeId: string | undefined): boolean {
+	if (!initiativeId) {
+		return false;
+	}
+
+	return getConfiguredOwnershipMappings()[initiativeId]?.includes(principalId) ?? false;
+}
+
+function isActionAllowed(
+	roles: Set<AuthorizationRole>,
+	principalId: string,
+	input: MvpAuthorizationInput,
+): boolean {
+	if (roles.has('Portfolio Administrator')) {
+		return input.resource !== 'MonthlyUpdateHistory';
+	}
+
+	if (input.action === 'Read') {
+		return input.resource !== 'MonthlyUpdateHistory';
+	}
+
+	if (roles.has('Initiative Owner') && input.resource === 'Initiative' && input.action === 'Create') {
+		return true;
+	}
+
+	if (!roles.has('Initiative Owner') || !isOwnedInitiative(principalId, input.initiative_id)) {
+		return false;
+	}
+
+	return input.resource === 'Initiative'
+		? input.action === 'Update'
+		: input.resource === 'ExternalInitiative'
+			? input.action === 'Update'
+			: input.resource === 'StageHistory'
+				? input.action === 'Create' || input.action === 'Update'
+				: input.resource === 'Dependency'
+					? input.action === 'Create' || input.action === 'Update' || input.action === 'Archive'
+					: input.resource === 'MonthlyUpdate'
+						? input.action === 'Create' || input.action === 'Update'
+						: false;
+}
+
+udf.func(
+	'authorizeMvpAction',
+	(input: MvpAuthorizationInput, context: RayfinContext<IdentifierDataSchema>): MvpAuthorizationResult => {
+		const caller = getCallerAuthorization(context);
+		if (!isActionAllowed(caller.roles, caller.principalId, input)) {
+			reject(`${input.action} is not permitted for ${input.resource}.`);
+		}
+
+		const role = caller.roles.has('Portfolio Administrator')
+			? 'Portfolio Administrator'
+			: caller.roles.has('Initiative Owner')
+				? 'Initiative Owner'
+				: 'Viewer';
+
+		return { valid: true, allowed: true, role, principalId: caller.principalId };
+	},
+	[],
+);
 
 udf.func(
 	'validateInitiativeIdentifier',

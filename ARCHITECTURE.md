@@ -194,6 +194,20 @@ Red > Amber > Green. Any client-supplied `overallRAG` is ignored. B6 does not
 create a database index, perform an upsert, write history or audit records,
 authorize callers, or handle concurrent writes.
 
+B7 adds `authorizeMvpAction`. It reads the validated access token's `sub` and
+`groups` claims, requires `SG-PC-Rayfin-Users`, maps the three approved role
+groups, and evaluates the MVP resource/action matrix. Portfolio Administrators
+have portfolio-wide current-record access. Initiative Owners may create
+Initiatives, read the full portfolio, and write only records assigned through
+the controlled server-side Initiative ownership mapping. Viewers are
+read-only. ExternalInitiative uses the same visibility as Initiative.
+
+B7 does not use `businessOwner`, `lead`, email, or other free-text fields for
+authorization. Entra group claim values and ownership mappings are supplied by
+server configuration. B7 does not implement MonthlyUpdateHistory, Audit
+Readers, Security Administrators, Contributors, UI route protection, database
+permissions, future policy authorization, row-level security, or audit writes.
+
 ## Power BI semantic model
 
 Use the operational entities as the source and expose curated SQL views or

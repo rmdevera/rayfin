@@ -2,6 +2,29 @@
   "schemaVersion": "2.0",
   "functions": [
     {
+      "functionName": "authorizeMvpAction",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "MvpAuthorizationInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
       "functionName": "validateInitiativeIdentifier",
       "delegateParameters": [
         {
