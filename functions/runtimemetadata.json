@@ -69,6 +69,29 @@
         }
       ],
       "contextAudiences": []
+    },
+    {
+      "functionName": "validateDependency",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "DependencyValidationInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
     }
   ]
 }

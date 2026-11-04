@@ -29,4 +29,16 @@ export type AppFunctionsSchema = {
 		input: { dependencyId: string; dependencyRecordId?: string };
 		output: { valid: true };
 	};
+	validateDependency: {
+		input: {
+			initiative_id: string;
+			target_initiative_id?: string;
+			target_external_initiative_id?: string;
+			target_type: 'Initiative' | 'External Initiative';
+			dependencyType: 'Schedule' | 'Data' | 'Technology' | 'Policy' | 'Decision' | 'Funding' | 'Resource' | 'Capability' | 'External';
+			criticality: 'Low' | 'Medium' | 'High' | 'Blocking';
+			status: 'Open' | 'Resolved' | 'Archived';
+		};
+		output: { valid: true };
+	};
 };

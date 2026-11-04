@@ -32,6 +32,30 @@ type DependencyIdentifierInput = {
 	dependencyRecordId?: string;
 };
 
+type DependencyValidationInput = {
+	initiative_id: string;
+	target_initiative_id?: string;
+	target_external_initiative_id?: string;
+	target_type: 'Initiative' | 'External Initiative';
+	dependencyType: 'Schedule' | 'Data' | 'Technology' | 'Policy' | 'Decision' | 'Funding' | 'Resource' | 'Capability' | 'External';
+	criticality: 'Low' | 'Medium' | 'High' | 'Blocking';
+	status: 'Open' | 'Resolved' | 'Archived';
+};
+
+const dependencyTypes = [
+	'Schedule',
+	'Data',
+	'Technology',
+	'Policy',
+	'Decision',
+	'Funding',
+	'Resource',
+	'Capability',
+	'External',
+] as const;
+const criticalities = ['Low', 'Medium', 'High', 'Blocking'] as const;
+const dependencyStatuses = ['Open', 'Resolved', 'Archived'] as const;
+
 const udf = new UserDataFunctions();
 
 function reject(message: string): never {
@@ -124,6 +148,73 @@ udf.func(
 
 		if (existing.some((record) => record.id !== input.dependencyRecordId)) {
 			reject('dependencyId must be unique.');
+		}
+
+		return { valid: true };
+	},
+	[],
+);
+
+udf.func(
+	'validateDependency',
+	async (
+		input: DependencyValidationInput,
+		context: RayfinContext<IdentifierDataSchema>,
+	): Promise<IdentifierResult> => {
+		const data = context.getDataClient();
+		const source = await data.Initiative.findById(input.initiative_id);
+
+		if (!source) {
+			reject('initiative_id must identify an existing Initiative.');
+		}
+
+		const hasInitiativeTarget = Boolean(input.target_initiative_id);
+		const hasExternalTarget = Boolean(input.target_external_initiative_id);
+
+		if (Number(hasInitiativeTarget) + Number(hasExternalTarget) !== 1) {
+			reject('Exactly one dependency target must be populated.');
+		}
+
+		if (input.target_type !== 'Initiative' && input.target_type !== 'External Initiative') {
+			reject('target_type must be Initiative or External Initiative.');
+		}
+
+		if (input.target_type === 'Initiative' && !hasInitiativeTarget) {
+			reject('target_type Initiative requires target_initiative_id.');
+		}
+
+		if (input.target_type === 'External Initiative' && !hasExternalTarget) {
+			reject('target_type External Initiative requires target_external_initiative_id.');
+		}
+
+		if (!dependencyTypes.includes(input.dependencyType)) {
+			reject('dependencyType is not an approved value.');
+		}
+
+		if (!criticalities.includes(input.criticality)) {
+			reject('criticality is not an approved value.');
+		}
+
+		if (!dependencyStatuses.includes(input.status)) {
+			reject('status is not an approved value.');
+		}
+
+		if (input.target_initiative_id) {
+			if (input.target_initiative_id === input.initiative_id) {
+				reject('An Initiative cannot depend on itself.');
+			}
+
+			const target = await data.Initiative.findById(input.target_initiative_id);
+			if (!target) {
+				reject('target_initiative_id must identify an existing Initiative.');
+			}
+		}
+
+		if (input.target_external_initiative_id) {
+			const target = await data.ExternalInitiative.findById(input.target_external_initiative_id);
+			if (!target) {
+				reject('target_external_initiative_id must identify an existing External Initiative.');
+			}
 		}
 
 		return { valid: true };

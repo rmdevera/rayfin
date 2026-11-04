@@ -168,9 +168,13 @@ remains the database-level uniqueness backstop; the function checks provide
 actionable validation before writes. The handlers do not validate dependency
 targets, lifecycle stages, Monthly Updates, authorization, or audit history.
 
-The remaining server-side work can add dependency-target, lifecycle-stage,
-MonthlyUpdate, authorization, and audit handlers without changing this
-identifier contract.
+The B3 `validateDependency` handler now validates source and target existence,
+exactly one native target relationship, `target_type` consistency, self-
+dependency prevention, and the approved dependency type, criticality, and
+status values. It does not migrate legacy selector fields or enforce
+authorization. Remaining server-side work can add lifecycle-stage,
+MonthlyUpdate, authorization, and audit handlers without changing these
+identifier or dependency contracts.
 
 ## Power BI semantic model
 

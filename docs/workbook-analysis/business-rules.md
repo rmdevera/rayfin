@@ -139,6 +139,11 @@ ExternalInitiative. Exactly one target relationship must be populated, and
 `Archived = Yes` maps to `Archived`; a blank archive value does not by itself
 prove that the dependency is resolved.
 
+The B3 server-side validator enforces source and target existence, target
+cardinality and type matching, self-dependency prevention, and the approved
+dependency type, criticality, and status values. It does not migrate legacy
+selector fields or enforce authorization.
+
 
 ## Alignment Grain
 
