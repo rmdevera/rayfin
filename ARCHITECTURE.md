@@ -196,6 +196,21 @@ Red > Amber > Green. Any client-supplied `overallRAG` is ignored. B6 does not
 create a database index, perform an upsert, write history or audit records,
 authorize callers, or handle concurrent writes.
 
+B.5.4 establishes `upsertMonthlyUpdate` as the authoritative MonthlyUpdate
+write entry point. It authorizes before validation and mutation, normalizes the
+reporting month, calculates the server-side RAG result, and creates or updates
+the single current row for `(initiative_id, reportingMonth)`. A database unique
+constraint or index on that pair is required; the handler's pre-read is not a
+concurrency guarantee. Existing duplicate groups must be reconciled before the
+constraint is applied using a deterministic survivor rule and a migration
+exception report. Direct client mutation of MonthlyUpdate is outside the
+production contract.
+
+The future Phase C integration point is this same operation: an update will
+capture the prior current state into immutable `MonthlyUpdateHistory` and then
+mutate the current row within one transaction. B.5.4 does not add the history
+entity, history writes, or transaction implementation.
+
 B7 validates the access token's exact issuer, audience, expiration, `sub`, and
 `groups` claims, requires `SG-PC-Rayfin-Users`, maps configured Entra group
 object IDs to the three approved role groups, and evaluates the MVP

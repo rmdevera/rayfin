@@ -2,6 +2,167 @@
   "schemaVersion": "2.0",
   "functions": [
     {
+      "functionName": "createInitiative",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "InitiativeCreateInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "updateInitiative",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "InitiativeUpdateInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "createDependency",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "DependencyCreateInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "updateDependency",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "DependencyUpdateInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "createStageHistory",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "StageHistoryCreateInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "updateStageHistory",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "StageHistoryUpdateInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "upsertMonthlyUpdate",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "MonthlyUpdateUpsertInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
       "functionName": "authorizeMvpAction",
       "delegateParameters": [
         {

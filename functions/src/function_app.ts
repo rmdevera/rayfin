@@ -5,18 +5,79 @@ import {
 } from '@microsoft/fabric-user-data-functions';
 
 type IdentifierRecord = { id: string };
-type InitiativeRecord = IdentifierRecord & { initiativeId: string };
+type InitiativeRecord = IdentifierRecord & {
+	initiativeId: string;
+	initiativeName: string;
+	status: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+	type: 'Change Initiative' | 'Service Uplift';
+	currentStage: 'Explore' | 'Design' | 'Deliver' | 'Closure';
+	changeScale: 'Small' | 'Medium' | 'Large';
+	serviceCategory: string;
+	pcCategory: string;
+	theme: string;
+	peopleOutcome: string;
+	commissionedDate?: Date;
+	closureDate?: Date;
+	businessOwner: string;
+	lead: string;
+	description: string;
+	problemOpportunity: string;
+	changeDescription: string;
+	expectedBenefits: string;
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
+};
 type ExternalInitiativeRecord = IdentifierRecord & { externalInitiativeId: string };
-type DependencyRecord = IdentifierRecord & { dependencyId: string };
+type DependencyRecord = IdentifierRecord & {
+	dependencyId: string;
+	initiative_id: string;
+	target_initiative_id?: string;
+	target_external_initiative_id?: string;
+	target_type: 'Initiative' | 'External Initiative';
+	dependencyType: 'Schedule' | 'Data' | 'Technology' | 'Policy' | 'Decision' | 'Funding' | 'Resource' | 'Capability' | 'External';
+	criticality: 'Low' | 'Medium' | 'High' | 'Blocking';
+	status: 'Open' | 'Resolved' | 'Archived';
+	notes: string;
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
+};
+type StageHistoryRecord = IdentifierRecord & {
+	initiative_id: string;
+	stage: 'Explore' | 'Design' | 'Deliver' | 'Closure';
+	startDate: Date;
+	endDate?: Date;
+	actualDate?: Date;
+	notes: string;
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
+};
 type MonthlyUpdateRecord = IdentifierRecord & {
 	initiative_id: string;
 	reportingMonth: string;
+	deliveryConfidence: 'Green' | 'Amber' | 'Red';
+	resourcingCapacity: 'Green' | 'Amber' | 'Red';
+	dependenciesDecisions: 'Green' | 'Amber' | 'Red';
+	benefitsChangeImpact: 'Green' | 'Amber' | 'Red';
+	overallRAG: 'Green' | 'Amber' | 'Red';
+	commentary: string;
+	nextActions: string;
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
 };
 
 type IdentifierDataSchema = {
 	Initiative: InitiativeRecord;
 	ExternalInitiative: ExternalInitiativeRecord;
 	Dependency: DependencyRecord;
+	StageHistory: StageHistoryRecord;
 	MonthlyUpdate: MonthlyUpdateRecord;
 };
 
@@ -109,6 +170,36 @@ type MvpAuthorizationResult = {
 	role: AuthorizationRole;
 	principalId: string;
 };
+
+type InitiativeFields = Pick<InitiativeRecord,
+	'initiativeId' | 'initiativeName' | 'status' | 'type' | 'currentStage' | 'changeScale'
+	| 'serviceCategory' | 'pcCategory' | 'theme' | 'peopleOutcome' | 'commissionedDate'
+	| 'closureDate' | 'businessOwner' | 'lead' | 'description' | 'problemOpportunity'
+	| 'changeDescription' | 'expectedBenefits'>;
+type InitiativeCreateInput = InitiativeFields;
+type InitiativeUpdateInput = Partial<InitiativeFields> & { initiativeRecordId: string };
+type DependencyFields = Pick<DependencyRecord,
+	'dependencyId' | 'initiative_id' | 'target_initiative_id' | 'target_external_initiative_id'
+	| 'target_type' | 'dependencyType' | 'criticality' | 'status' | 'notes'>;
+type DependencyCreateInput = DependencyFields;
+type DependencyUpdateInput = Partial<DependencyFields> & { dependencyRecordId: string; initiative_id: string };
+type StageHistoryFields = Pick<StageHistoryRecord, 'initiative_id' | 'stage' | 'startDate' | 'endDate' | 'actualDate' | 'notes'>;
+type StageHistoryCreateInput = {
+	initiative_id: string;
+	stage: 'Explore' | 'Design' | 'Deliver' | 'Closure';
+	notes: string;
+	startDate: string;
+	endDate?: string;
+	actualDate?: string;
+};
+type StageHistoryUpdateInput = Partial<Omit<StageHistoryCreateInput, 'initiative_id'>> & {
+	stageHistoryRecordId: string;
+	initiative_id: string;
+};
+type MonthlyUpdateFields = Pick<MonthlyUpdateRecord,
+	'initiative_id' | 'reportingMonth' | 'deliveryConfidence' | 'resourcingCapacity'
+	| 'dependenciesDecisions' | 'benefitsChangeImpact' | 'commentary' | 'nextActions'>;
+type MonthlyUpdateUpsertInput = Omit<MonthlyUpdateFields, 'reportingMonth'> & { reportingMonth: string };
 
 type EntraAuthorizationConfiguration = {
 	issuer: string;
@@ -460,6 +551,273 @@ function isActionAllowed(
 						? input.action === 'Create' || input.action === 'Update'
 						: false;
 }
+
+type AuthorizedWrite = {
+	principalId: string;
+	roles: Set<AuthorizationRole>;
+};
+
+function authorizeWrite(
+	context: RayfinContext<IdentifierDataSchema>,
+	resource: AuthorizationResource,
+	action: AuthorizationAction,
+	initiative_id?: string,
+): AuthorizedWrite {
+	const caller = getCallerAuthorization(context);
+	if (!isActionAllowed(caller.roles, caller.principalId, { resource, action, initiative_id })) {
+		reject(`${action} is not permitted for ${resource}.`);
+	}
+
+	return caller;
+}
+
+function auditFields(principalId: string, timestamp: Date): {
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
+} {
+	return { createdAt: timestamp, updatedAt: timestamp, createdBy: principalId, updatedBy: principalId };
+}
+
+function parseOptionalDate(value: string | undefined, fieldName: string): Date | undefined {
+	const timestamp = parseDate(value, fieldName);
+	return timestamp === undefined ? undefined : new Date(timestamp);
+}
+
+function normalizeInitiativeClassification(input: {
+	serviceCategory: string;
+	pcCategory: string;
+	theme: string;
+	peopleOutcome: string;
+}): Pick<InitiativeRecord, 'serviceCategory' | 'pcCategory' | 'theme' | 'peopleOutcome'> {
+	return {
+		serviceCategory: normalizeLookupValue(input.serviceCategory, 'serviceCategory', serviceCategories, {
+			'enable an positive workplace': 'Enable a Positive Workplace',
+		}),
+		pcCategory: normalizeLookupValue(input.pcCategory, 'pcCategory', pcCategories),
+		theme: normalizeLookupValue(input.theme, 'theme', themes, {
+			'clear, connected and effective p&c services': 'Clear, Connected & Effective Services',
+			'fair, equitable and sustainable employment conditions.': 'Fair, Equitable and Sustainable Employment Conditions',
+			'safe, positive and respectful workplaces': 'Safe, Positive & Respectful Workplaces',
+			'workforce, mobility, progression and talent': 'Workforce, Mobility, Progression & Talent',
+			'capability and leadership development': 'Capability & Leadership Development',
+			'capability and leadership development (also teal)': 'Capability & Leadership Development',
+		}),
+		peopleOutcome: normalizeLookupValue(input.peopleOutcome, 'peopleOutcome', peopleOutcomes),
+	};
+}
+
+async function validateDependencyInput(
+	input: DependencyValidationInput,
+	context: RayfinContext<IdentifierDataSchema>,
+): Promise<void> {
+	const data = context.getDataClient();
+	if (!await data.Initiative.findById(input.initiative_id)) {
+		reject('initiative_id must identify an existing Initiative.');
+	}
+
+	const hasInitiativeTarget = Boolean(input.target_initiative_id);
+	const hasExternalTarget = Boolean(input.target_external_initiative_id);
+	if (Number(hasInitiativeTarget) + Number(hasExternalTarget) !== 1) {
+		reject('Exactly one dependency target must be populated.');
+	}
+	if (input.target_type === 'Initiative' && !hasInitiativeTarget) {
+		reject('target_type Initiative requires target_initiative_id.');
+	}
+	if (input.target_type === 'External Initiative' && !hasExternalTarget) {
+		reject('target_type External Initiative requires target_external_initiative_id.');
+	}
+	if (!dependencyTypes.includes(input.dependencyType) || !criticalities.includes(input.criticality) || !dependencyStatuses.includes(input.status)) {
+		reject('Dependency type, criticality, and status must be approved values.');
+	}
+	if (input.target_initiative_id) {
+		if (input.target_initiative_id === input.initiative_id) {
+			reject('An Initiative cannot depend on itself.');
+		}
+		if (!await data.Initiative.findById(input.target_initiative_id)) {
+			reject('target_initiative_id must identify an existing Initiative.');
+		}
+	}
+	if (input.target_external_initiative_id && !await data.ExternalInitiative.findById(input.target_external_initiative_id)) {
+		reject('target_external_initiative_id must identify an existing External Initiative.');
+	}
+}
+
+function validateStageHistoryInput(input: StageHistoryValidationInput): {
+	startDate: Date;
+	endDate?: Date;
+	actualDate?: Date;
+} {
+	if (!lifecycleStages.includes(input.stage)) {
+		reject('stage must be Explore, Design, Deliver, or Closure.');
+	}
+	const startDate = parseOptionalDate(input.startDate, 'startDate');
+	const endDate = parseOptionalDate(input.endDate, 'endDate');
+	const actualDate = parseOptionalDate(input.actualDate, 'actualDate');
+	if (!startDate) {
+		reject('startDate is required and must be a valid date.');
+	}
+	if (endDate && endDate < startDate) {
+		reject('endDate must not be before startDate.');
+	}
+	if (actualDate && actualDate < startDate) {
+		reject('actualDate must not be before startDate.');
+	}
+	return { startDate, endDate, actualDate };
+}
+
+udf.func(
+	'createInitiative',
+	async (input: InitiativeCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeRecord> => {
+		const caller = authorizeWrite(context, 'Initiative', 'Create');
+		if (!/^PRJ-\d{3}$/.test(input.initiativeId)) {
+			reject('initiativeId must match PRJ-###.');
+		}
+		const classification = normalizeInitiativeClassification(input);
+		const timestamp = new Date();
+		return context.getDataClient().Initiative.create({
+			...input,
+			...classification,
+			...auditFields(caller.principalId, timestamp),
+		});
+	},
+	[],
+);
+
+udf.func(
+	'updateInitiative',
+	async (input: InitiativeUpdateInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeRecord> => {
+		const caller = authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
+		const current = await context.getDataClient().Initiative.findById(input.initiativeRecordId);
+		if (!current) {
+			reject('initiativeRecordId does not identify an existing Initiative.');
+		}
+		if (input.initiativeId !== undefined && !/^PRJ-\d{3}$/.test(input.initiativeId)) {
+			reject('initiativeId must match PRJ-###.');
+		}
+		if (input.initiativeId !== undefined && input.initiativeId !== current.initiativeId) {
+			reject('Existing Initiative IDs cannot be changed after creation.');
+		}
+		const classification = normalizeInitiativeClassification({ ...current, ...input });
+		const { initiativeRecordId, ...initiativeData } = input;
+		return context.getDataClient().Initiative.update(
+			{ id: initiativeRecordId },
+			{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: caller.principalId },
+		);
+	},
+	[],
+);
+
+udf.func(
+	'createDependency',
+	async (input: DependencyCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<DependencyRecord> => {
+		const caller = authorizeWrite(context, 'Dependency', 'Create', input.initiative_id);
+		await validateDependencyInput(input, context);
+		return context.getDataClient().Dependency.create({ ...input, ...auditFields(caller.principalId, new Date()) });
+	},
+	[],
+);
+
+udf.func(
+	'updateDependency',
+	async (input: DependencyUpdateInput, context: RayfinContext<IdentifierDataSchema>): Promise<DependencyRecord> => {
+		const current = await context.getDataClient().Dependency.findById(input.dependencyRecordId);
+		if (!current) {
+			reject('dependencyRecordId does not identify an existing Dependency.');
+		}
+		const caller = authorizeWrite(context, 'Dependency', 'Update', current.initiative_id);
+		if (input.initiative_id !== current.initiative_id) {
+			reject('initiative_id cannot be changed for an existing Dependency.');
+		}
+		if (!input.target_type || !input.dependencyType || !input.criticality || !input.status || !input.dependencyId || !input.notes) {
+			reject('Dependency updates require all dependency fields.');
+		}
+		await validateDependencyInput(input as DependencyValidationInput, context);
+		const { dependencyRecordId, ...dependencyData } = input;
+		return context.getDataClient().Dependency.update(
+			{ id: dependencyRecordId },
+			{ ...dependencyData, updatedAt: new Date(), updatedBy: caller.principalId },
+		);
+	},
+	[],
+);
+
+udf.func(
+	'createStageHistory',
+	async (input: StageHistoryCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<StageHistoryRecord> => {
+		const caller = authorizeWrite(context, 'StageHistory', 'Create', input.initiative_id);
+		const dates = validateStageHistoryInput(input);
+		if (!await context.getDataClient().Initiative.findById(input.initiative_id)) {
+			reject('initiative_id must identify an existing Initiative.');
+		}
+		const { startDate: _startDate, endDate: _endDate, actualDate: _actualDate, ...stageData } = input;
+		return context.getDataClient().StageHistory.create({ ...stageData, ...dates, ...auditFields(caller.principalId, new Date()) });
+	},
+	[],
+);
+
+udf.func(
+	'updateStageHistory',
+	async (input: StageHistoryUpdateInput, context: RayfinContext<IdentifierDataSchema>): Promise<StageHistoryRecord> => {
+		const current = await context.getDataClient().StageHistory.findById(input.stageHistoryRecordId);
+		if (!current) {
+			reject('stageHistoryRecordId does not identify an existing StageHistory record.');
+		}
+		const caller = authorizeWrite(context, 'StageHistory', 'Update', current.initiative_id);
+		if (input.initiative_id !== current.initiative_id) {
+			reject('initiative_id cannot be changed for an existing StageHistory record.');
+		}
+		if (!input.stage || !input.startDate || !input.notes) {
+			reject('StageHistory updates require stage, startDate, and notes.');
+		}
+		const dates = validateStageHistoryInput(input as StageHistoryValidationInput);
+		const {
+			stageHistoryRecordId,
+			startDate: _startDate,
+			endDate: _endDate,
+			actualDate: _actualDate,
+			...stageData
+		} = input;
+		return context.getDataClient().StageHistory.update(
+			{ id: stageHistoryRecordId },
+			{ ...stageData, ...dates, updatedAt: new Date(), updatedBy: caller.principalId },
+		);
+	},
+	[],
+);
+
+udf.func(
+	'upsertMonthlyUpdate',
+	async (input: MonthlyUpdateUpsertInput, context: RayfinContext<IdentifierDataSchema>): Promise<MonthlyUpdateRecord> => {
+		const createCaller = authorizeWrite(context, 'MonthlyUpdate', 'Create', input.initiative_id);
+		const reportingMonth = normalizeReportingMonth(input.reportingMonth);
+		const existing = await context.getDataClient().MonthlyUpdate.where({
+			initiative_id: { eq: input.initiative_id },
+			reportingMonth: { eq: reportingMonth },
+		}).first(1).execute();
+		const action = existing[0] ? 'Update' : 'Create';
+		const caller = action === 'Update'
+			? authorizeWrite(context, 'MonthlyUpdate', 'Update', input.initiative_id)
+			: createCaller;
+		const componentRAG = [
+			normalizeLookupValue(input.deliveryConfidence, 'deliveryConfidence', ragValues),
+			normalizeLookupValue(input.resourcingCapacity, 'resourcingCapacity', ragValues),
+			normalizeLookupValue(input.dependenciesDecisions, 'dependenciesDecisions', ragValues),
+			normalizeLookupValue(input.benefitsChangeImpact, 'benefitsChangeImpact', ragValues),
+		] as ('Green' | 'Amber' | 'Red')[];
+		const data = {
+			...input,
+			reportingMonth,
+			overallRAG: calculateOverallRAG(componentRAG),
+			...auditFields(caller.principalId, new Date()),
+		};
+		return existing[0]
+			? context.getDataClient().MonthlyUpdate.update({ id: existing[0].id }, data)
+			: context.getDataClient().MonthlyUpdate.create(data);
+	},
+	[],
+);
 
 udf.func(
 	'authorizeMvpAction',

@@ -136,6 +136,21 @@ minimum business-review slice.
   - A unique guard exists for `(initiative_id, reportingMonth)`.
   - Existing duplicate workbook rows are reconciled before the guard is applied.
 
+### DATA-007a - Phase B.5.4 MonthlyUpdate write contract
+
+- **Priority:** P1
+- **Estimate:** Medium
+- **Dependencies:** VAL-004; VAL-005; duplicate migration decision; database deployment access.
+- **Files:** `functions/src/function_app.ts`, database migration/runbook, `docs/architecture/audit-pattern.md`.
+- **Description:** Establish the authoritative current-row write path before Phase C audit implementation.
+- **Acceptance criteria:**
+  - `upsertMonthlyUpdate` is the only supported MonthlyUpdate write entry point.
+  - The operation normalizes the month before lookup and mutation.
+  - Missing current rows create one record; existing rows update in place.
+  - A database unique guard enforces `(initiative_id, reportingMonth)`.
+  - Duplicate groups are reconciled, reported, and verified before the guard is deployed.
+  - The transaction boundary required for the future current-plus-history write is documented.
+
 ## Validation
 
 ### VAL-001 - Create shared identifier and controlled-value validation

@@ -228,9 +228,29 @@ first day, validates all four component RAG values, and calculates
 `overallRAG` server-side using Red > Amber > Green. A client-supplied
 `overallRAG` is never authoritative.
 
-Future upsert behavior will locate the current row by Initiative and normalized
-reporting month, create it when absent, and edit it when present. Concurrency
-handling and the database uniqueness guard remain future work.
+Phase B.5.4 establishes `upsertMonthlyUpdate` as the authoritative MonthlyUpdate
+write path. It authorizes the caller, normalizes the month, validates the four
+RAG values, calculates `overallRAG`, and locates the current row by Initiative
+record UUID and normalized reporting month. It creates the row when absent and
+updates the existing row when present. Direct client creates and updates are
+outside the production write contract.
+
+The database must enforce a unique constraint or unique index on
+`(initiative_id, reportingMonth)`. The application lookup selects create versus
+update for normal behavior, but the database guard is authoritative for racing
+requests. A duplicate-create conflict must be re-read and returned as a
+deterministic conflict or update result; it must never create a second current
+row.
+
+Before the constraint is deployed, duplicate groups must be normalized and
+reconciled. The migration must verify the Initiative, choose a survivor by
+latest valid `updatedAt`, then `createdAt`, then stable smallest record UUID,
+preserve discarded rows in an export or quarantine report, and record unresolved
+cases for business review. It must not depend on arbitrary query order.
+
+Phase C will wrap the same write path with the MonthlyUpdateHistory boundary:
+the prior current state is captured before an update and the history append plus
+current-row mutation occur atomically. History is not implemented in B.5.4.
 
 
 ---
