@@ -42,6 +42,14 @@ type DependencyValidationInput = {
 	status: 'Open' | 'Resolved' | 'Archived';
 };
 
+type StageHistoryValidationInput = {
+	initiative_id: string;
+	stage: 'Explore' | 'Design' | 'Deliver' | 'Closure';
+	startDate: string;
+	endDate?: string;
+	actualDate?: string;
+};
+
 const dependencyTypes = [
 	'Schedule',
 	'Data',
@@ -55,11 +63,25 @@ const dependencyTypes = [
 ] as const;
 const criticalities = ['Low', 'Medium', 'High', 'Blocking'] as const;
 const dependencyStatuses = ['Open', 'Resolved', 'Archived'] as const;
+const lifecycleStages = ['Explore', 'Design', 'Deliver', 'Closure'] as const;
 
 const udf = new UserDataFunctions();
 
 function reject(message: string): never {
 	throw new UserDataFunctionInvalidInputError(message);
+}
+
+function parseDate(value: string | undefined, fieldName: string): number | undefined {
+	if (value === undefined) {
+		return undefined;
+	}
+
+	const timestamp = Date.parse(value);
+	if (!Number.isFinite(timestamp)) {
+		reject(`${fieldName} must be a valid date.`);
+	}
+
+	return timestamp;
 }
 
 udf.func(
@@ -215,6 +237,45 @@ udf.func(
 			if (!target) {
 				reject('target_external_initiative_id must identify an existing External Initiative.');
 			}
+		}
+
+		return { valid: true };
+	},
+	[],
+);
+
+udf.func(
+	'validateStageHistory',
+	async (
+		input: StageHistoryValidationInput,
+		context: RayfinContext<IdentifierDataSchema>,
+	): Promise<IdentifierResult> => {
+		if (!input.initiative_id) {
+			reject('initiative_id is required and must identify exactly one Initiative.');
+		}
+
+		const initiative = await context.getDataClient().Initiative.findById(input.initiative_id);
+		if (!initiative) {
+			reject('initiative_id must identify an existing Initiative.');
+		}
+
+		if (!lifecycleStages.includes(input.stage)) {
+			reject('stage must be Explore, Design, Deliver, or Closure.');
+		}
+
+		const startTimestamp = parseDate(input.startDate, 'startDate');
+		const endTimestamp = parseDate(input.endDate, 'endDate');
+		const actualTimestamp = parseDate(input.actualDate, 'actualDate');
+		if (startTimestamp === undefined) {
+			reject('startDate is required and must be a valid date.');
+		}
+
+		if (endTimestamp !== undefined && endTimestamp < startTimestamp) {
+			reject('endDate must not be before startDate.');
+		}
+
+		if (actualTimestamp !== undefined && actualTimestamp < startTimestamp) {
+			reject('actualDate must not be before startDate.');
 		}
 
 		return { valid: true };

@@ -297,11 +297,22 @@ Allowed values:
 - Explore
 - Design
 - Deliver
-- Close
+- Closure
 
 Stages represent lifecycle progression and are not milestones.
 
 Each initiative may have multiple stage records over time.
+
+Each StageHistory record must identify exactly one existing Initiative through
+`initiative_id`. `stage` must be one of `Explore`, `Design`, `Deliver`, or
+`Closure`. `startDate` is required and must be a valid date; supplied `endDate`
+and `actualDate` values must also be valid dates and must not precede
+`startDate`.
+
+The B4 server-side validator rejects unknown lifecycle values and invalid date
+ordering. It does not synchronize `Initiative.currentStage` and does not yet
+detect overlapping StageHistory periods. Future overlap validation should
+prevent conflicting periods for the same Initiative.
 
 
 ---

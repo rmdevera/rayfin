@@ -41,4 +41,14 @@ export type AppFunctionsSchema = {
 		};
 		output: { valid: true };
 	};
+	validateStageHistory: {
+		input: {
+			initiative_id: string;
+			stage: 'Explore' | 'Design' | 'Deliver' | 'Closure';
+			startDate: string;
+			endDate?: string;
+			actualDate?: string;
+		};
+		output: { valid: true };
+	};
 };

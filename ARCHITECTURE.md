@@ -142,6 +142,8 @@ layer before enabling production writes:
 
 - Validate `PRJ-###`, `EXT-###`, and dependency ID formats.
 - Validate dependency target existence and prevent self-dependencies.
+- Validate StageHistory Initiative ownership, lifecycle stage, date validity,
+  and date ordering.
 - Require a unique `(initiative_id, reportingMonth)` monthly update.
 - Calculate `overallRAG`: Red if any measure is Red, otherwise Amber if any
   measure is Amber, otherwise Green. Ignore client-supplied values.
@@ -174,7 +176,10 @@ dependency prevention, and the approved dependency type, criticality, and
 status values. It does not migrate legacy selector fields or enforce
 authorization. Remaining server-side work can add lifecycle-stage,
 MonthlyUpdate, authorization, and audit handlers without changing these
-identifier or dependency contracts.
+identifier or dependency contracts. B4 adds `validateStageHistory`, which
+checks one existing Initiative, canonical lifecycle values, valid dates, and
+date ordering. B4 deliberately does not synchronize `currentStage` or detect
+overlapping StageHistory periods; overlap detection is future validation work.
 
 ## Power BI semantic model
 
