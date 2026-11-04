@@ -196,17 +196,26 @@ Red > Amber > Green. Any client-supplied `overallRAG` is ignored. B6 does not
 create a database index, perform an upsert, write history or audit records,
 authorize callers, or handle concurrent writes.
 
-B7 adds `authorizeMvpAction`. It reads the validated access token's `sub` and
-`groups` claims, requires `SG-PC-Rayfin-Users`, maps the three approved role
-groups, and evaluates the MVP resource/action matrix. Portfolio Administrators
-have portfolio-wide current-record access. Initiative Owners may create
-Initiatives, read the full portfolio, and write only records assigned through
-the controlled server-side Initiative ownership mapping. Viewers are
-read-only. The ownership mapping is keyed by Initiative record UUID and Entra
-principal ID. The helper's `initiative_id` value is therefore the source
-Initiative record UUID for Initiative-owned child resources; `initiativeId`
-values such as `PRJ-013` are business identifiers only. ExternalInitiative uses
-the same visibility as Initiative.
+B7 validates the access token's exact issuer, audience, expiration, `sub`, and
+`groups` claims, requires `SG-PC-Rayfin-Users`, maps configured Entra group
+object IDs to the three approved role groups, and evaluates the MVP
+resource/action matrix. Portfolio Administrators have portfolio-wide
+current-record access. Initiative Owners may create Initiatives, read the full
+portfolio, and write only records assigned through the controlled server-side
+Initiative ownership mapping. That mapping is keyed by Initiative record UUID
+and Entra principal ID. The helper's `initiative_id` value is therefore the
+source Initiative record UUID for Initiative-owned child resources;
+`initiativeId` values such as `PRJ-013` are business identifiers only. Viewers
+are read-only. ExternalInitiative uses the same visibility as Initiative.
+
+Production requires server-only `RAYFIN_ENTRA_ISSUER`,
+`RAYFIN_ENTRA_AUDIENCE`, and `RAYFIN_ENTRA_GROUP_CLAIM_VALUES` configuration.
+The group configuration must define non-empty Entra object-ID arrays for
+`SG-PC-Rayfin-Users`, `SG-PC-Rayfin-Portfolio-Administrators`,
+`SG-PC-Rayfin-Initiative-Owners`, and `SG-PC-Rayfin-Viewers`. Missing or
+malformed authorization configuration fails closed. Group overage indicators
+(`hasgroups` or `_claim_names.groups`) are rejected until a trusted group
+resolution mechanism is introduced.
 
 B7 does not use `businessOwner`, `lead`, email, or other free-text fields for
 authorization. Entra group claim values and ownership mappings are supplied by

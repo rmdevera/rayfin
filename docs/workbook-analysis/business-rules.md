@@ -392,10 +392,17 @@ The B7 authorization helper's `initiative_id` input must contain that Initiative
 record UUID. For child resources, it is the source Initiative record UUID, not
 the child record ID and not a `PRJ-###` value.
 
-B7 exposes `authorizeMvpAction` for the resource/action matrix. It requires the
-P&C Users group, maps approved group claims to the three MVP roles, and rejects
-unsupported `MonthlyUpdateHistory` operations. Group claim values and
-ownership mappings are server configuration, not client input. The
+B7 exposes `authorizeMvpAction` for the resource/action matrix. It validates
+the exact configured issuer and audience, a non-expired `exp`, a non-empty
+`sub`, and a non-empty `groups` claim containing Entra group object IDs. It
+requires the P&C Users group, maps configured object IDs to the three MVP
+roles, and rejects unsupported `MonthlyUpdateHistory` operations. Production
+configuration must provide `RAYFIN_ENTRA_ISSUER`, `RAYFIN_ENTRA_AUDIENCE`, and
+`RAYFIN_ENTRA_GROUP_CLAIM_VALUES`; all four approved group names must map to
+non-empty object-ID arrays. Missing or malformed configuration fails closed.
+Group overage indicators (`hasgroups` or `_claim_names.groups`) are rejected
+because no trusted group-resolution endpoint is configured. Group claim values
+and ownership mappings are server configuration, not client input. The
 authorization function is a foundation for write handlers; existing data
 entities remain broadly authenticated until production data policies and write
 paths are narrowed.

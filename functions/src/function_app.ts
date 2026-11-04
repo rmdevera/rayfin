@@ -110,6 +110,12 @@ type MvpAuthorizationResult = {
 	principalId: string;
 };
 
+type EntraAuthorizationConfiguration = {
+	issuer: string;
+	audience: string;
+	groupObjectIds: Readonly<Record<keyof typeof mvpGroupNames, readonly string[]>>;
+};
+
 const dependencyTypes = [
 	'Schedule',
 	'Data',
@@ -171,12 +177,7 @@ const mvpGroupNames = {
 	initiativeOwners: 'SG-PC-Rayfin-Initiative-Owners',
 	viewers: 'SG-PC-Rayfin-Viewers',
 } as const;
-const defaultGroupClaimValues: Readonly<Record<string, readonly string[]>> = {
-	[mvpGroupNames.users]: [mvpGroupNames.users],
-	[mvpGroupNames.portfolioAdministrators]: [mvpGroupNames.portfolioAdministrators],
-	[mvpGroupNames.initiativeOwners]: [mvpGroupNames.initiativeOwners],
-	[mvpGroupNames.viewers]: [mvpGroupNames.viewers],
-};
+const entraObjectIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const udf = new UserDataFunctions();
 
@@ -239,8 +240,9 @@ function calculateOverallRAG(ragValuesForUpdate: readonly ('Green' | 'Amber' | '
 }
 
 function decodeJwtPayload(accessToken: string): Record<string, unknown> {
-	const payload = accessToken.split('.')[1];
-	if (!payload) {
+	const tokenParts = accessToken.split('.');
+	const payload = tokenParts[1];
+	if (tokenParts.length !== 3 || !payload) {
 		reject('The authenticated token does not contain a claims payload.');
 	}
 
@@ -259,46 +261,72 @@ function decodeJwtPayload(accessToken: string): Record<string, unknown> {
 
 function getStringClaim(claims: Record<string, unknown>, claimName: string): string {
 	const value = claims[claimName];
-	if (typeof value !== 'string' || value.length === 0) {
+	if (typeof value !== 'string' || value.trim().length === 0) {
 		reject(`The authenticated token is missing ${claimName}.`);
 	}
 
-	return value;
+	return value.trim();
 }
 
 function getGroupClaims(claims: Record<string, unknown>): string[] {
+	const claimNames = claims._claim_names;
+	const hasGroupOverage = claims.hasgroups === true
+		|| (typeof claimNames === 'object'
+			&& claimNames !== null
+			&& !Array.isArray(claimNames)
+			&& (claimNames as Record<string, unknown>).groups !== undefined);
+	if (hasGroupOverage) {
+		reject('The authenticated token uses Entra group overage claims; group resolution is not configured.');
+	}
+
 	const groups = claims.groups;
-	if (!Array.isArray(groups) || groups.some((group) => typeof group !== 'string')) {
+	if (!Array.isArray(groups) || groups.length === 0 || groups.some(
+		(group) => typeof group !== 'string' || !entraObjectIdPattern.test(group),
+	)) {
 		reject('The authenticated token is missing supported Entra group claims.');
 	}
 
 	return groups as string[];
 }
 
-function getConfiguredGroupClaimValues(): Readonly<Record<string, readonly string[]>> {
-	const configured = process.env.RAYFIN_ENTRA_GROUP_CLAIM_VALUES;
-	if (!configured) {
-		return defaultGroupClaimValues;
+function getConfiguredAuthorization(): EntraAuthorizationConfiguration {
+	const issuer = process.env.RAYFIN_ENTRA_ISSUER?.trim();
+	const audience = process.env.RAYFIN_ENTRA_AUDIENCE?.trim();
+	const configuredGroups = process.env.RAYFIN_ENTRA_GROUP_CLAIM_VALUES;
+	if (!issuer || !audience || !configuredGroups) {
+		reject('Entra authorization configuration is incomplete. RAYFIN_ENTRA_ISSUER, RAYFIN_ENTRA_AUDIENCE, and RAYFIN_ENTRA_GROUP_CLAIM_VALUES are required.');
 	}
 
 	try {
-		const parsed: unknown = JSON.parse(configured);
+		const issuerUrl = new URL(issuer);
+		if (issuerUrl.protocol !== 'https:') {
+			reject('RAYFIN_ENTRA_ISSUER must be an HTTPS URL.');
+		}
+	} catch {
+		reject('RAYFIN_ENTRA_ISSUER must be a valid HTTPS URL.');
+	}
+
+	try {
+		const parsed: unknown = JSON.parse(configuredGroups);
 		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
 			reject('RAYFIN_ENTRA_GROUP_CLAIM_VALUES must be a JSON object.');
 		}
 
 		const values = parsed as Record<string, unknown>;
-		const result: Record<string, readonly string[]> = {};
-		for (const groupName of Object.values(mvpGroupNames)) {
-			const claimValues = values[groupName];
-			if (!Array.isArray(claimValues) || claimValues.some((value) => typeof value !== 'string')) {
-				reject(`RAYFIN_ENTRA_GROUP_CLAIM_VALUES must define ${groupName} as a string array.`);
+		const result = {} as Record<keyof typeof mvpGroupNames, readonly string[]>;
+		for (const groupName of Object.keys(mvpGroupNames) as Array<keyof typeof mvpGroupNames>) {
+			const configuredGroupName = mvpGroupNames[groupName];
+			const claimValues = values[configuredGroupName];
+			if (!Array.isArray(claimValues) || claimValues.length === 0 || claimValues.some(
+				(value) => typeof value !== 'string' || !entraObjectIdPattern.test(value),
+			)) {
+				reject(`RAYFIN_ENTRA_GROUP_CLAIM_VALUES must define ${configuredGroupName} as a non-empty array of Entra object IDs.`);
 			}
 
 			result[groupName] = claimValues as string[];
 		}
 
-		return result;
+		return { issuer, audience, groupObjectIds: result };
 	} catch (error) {
 		if (error instanceof UserDataFunctionInvalidInputError) {
 			throw error;
@@ -313,25 +341,43 @@ function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): {
 	roles: Set<AuthorizationRole>;
 } {
 	const claims = decodeJwtPayload(context.accessToken);
+	const authorization = getConfiguredAuthorization();
+	if (claims.iss !== authorization.issuer) {
+		reject('The authenticated token issuer is not trusted.');
+	}
+
+	const audienceClaim = claims.aud;
+	const audiences = typeof audienceClaim === 'string'
+		? [audienceClaim]
+		: Array.isArray(audienceClaim) && audienceClaim.every((value) => typeof value === 'string')
+			? audienceClaim
+			: [];
+	if (!audiences.includes(authorization.audience)) {
+		reject('The authenticated token audience is not trusted.');
+	}
+
+	if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) || claims.exp <= Math.floor(Date.now() / 1000)) {
+		reject('The authenticated token is expired or has no valid expiration.');
+	}
+
 	const principalId = getStringClaim(claims, 'sub');
 	const groups = getGroupClaims(claims);
-	const configuredGroups = getConfiguredGroupClaimValues();
-	const hasGroup = (groupName: string): boolean => configuredGroups[groupName].some(
+	const hasGroup = (groupName: keyof typeof mvpGroupNames): boolean => authorization.groupObjectIds[groupName].some(
 		(claimValue) => groups.includes(claimValue),
 	);
 
-	if (!hasGroup(mvpGroupNames.users)) {
+	if (!hasGroup('users')) {
 		reject('Access requires membership in SG-PC-Rayfin-Users.');
 	}
 
 	const roles = new Set<AuthorizationRole>();
-	if (hasGroup(mvpGroupNames.portfolioAdministrators)) {
+	if (hasGroup('portfolioAdministrators')) {
 		roles.add('Portfolio Administrator');
 	}
-	if (hasGroup(mvpGroupNames.initiativeOwners)) {
+	if (hasGroup('initiativeOwners')) {
 		roles.add('Initiative Owner');
 	}
-	if (hasGroup(mvpGroupNames.viewers)) {
+	if (hasGroup('viewers')) {
 		roles.add('Viewer');
 	}
 

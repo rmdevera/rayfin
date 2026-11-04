@@ -21,6 +21,7 @@ export type AppFunctionsSchema = {
 		input: {
 			resource: 'Initiative' | 'ExternalInitiative' | 'StageHistory' | 'Dependency' | 'MonthlyUpdate' | 'MonthlyUpdateHistory';
 			action: 'Create' | 'Read' | 'Update' | 'Archive' | 'Delete';
+			/** Initiative Rayfin record UUID; PRJ-### is a business identifier only. */
 			initiative_id?: string;
 		};
 		output: {

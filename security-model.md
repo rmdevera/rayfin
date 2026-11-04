@@ -17,11 +17,12 @@ security design and implementation target, not a claim that authorization is
 already enforced.
 
 B7 implements the MVP authorization foundation through the
-`authorizeMvpAction` server function. It uses validated token `sub` and
-`groups` claims, a server-configured mapping from Entra group claim values to
-the approved group names, and a server-configured Initiative ownership map.
-It does not use free-text owner, lead, or email fields and does not change
-entity permissions or add UI route protection.
+`authorizeMvpAction` server function. It validates the authenticated token's
+issuer, audience, expiration, `sub`, and `groups` claims, then maps Entra group
+object IDs to the approved role groups through server-only configuration. It
+also uses a server-configured Initiative ownership map. It does not use
+free-text owner, lead, or email fields and does not change entity permissions
+or add UI route protection.
 
 ## Security principles
 
@@ -72,13 +73,31 @@ roles and pass the resulting claims to server-side functions. Otherwise resolve
 group membership through a trusted application registration or a controlled
 claims mapping layer.
 
-The function host must map the approved group names to the Entra group claim
-values, normally group object IDs, through the server-only
-`RAYFIN_ENTRA_GROUP_CLAIM_VALUES` configuration. Initiative ownership is
-configured through the server-only `RAYFIN_INITIATIVE_OWNERSHIP_MAP` mapping.
-Neither mapping is accepted from a client request. The ownership mapping key
-is the Initiative Rayfin record UUID, never the human-facing `PRJ-###`
-business identifier.
+Production configuration must provide all of the following server-only
+variables:
+
+- `RAYFIN_ENTRA_ISSUER`: the exact HTTPS Entra issuer URL expected in `iss`.
+- `RAYFIN_ENTRA_AUDIENCE`: the exact application audience expected in `aud`.
+- `RAYFIN_ENTRA_GROUP_CLAIM_VALUES`: a JSON object mapping each approved group
+  name to a non-empty array of Entra group object IDs.
+- `RAYFIN_INITIATIVE_OWNERSHIP_MAP`: a JSON object mapping Initiative record
+  UUIDs to arrays of Entra principal object IDs.
+
+The required group configuration has this shape. The values must be Entra
+object IDs, not display names:
+
+```json
+{
+  "SG-PC-Rayfin-Users": ["11111111-1111-4111-8111-111111111111"],
+  "SG-PC-Rayfin-Portfolio-Administrators": ["22222222-2222-4222-8222-222222222222"],
+  "SG-PC-Rayfin-Initiative-Owners": ["33333333-3333-4333-8333-333333333333"],
+  "SG-PC-Rayfin-Viewers": ["44444444-4444-4444-8444-444444444444"]
+}
+```
+
+The function fails closed when any required variable is missing, malformed, or
+contains an empty group mapping. The ownership mapping key is the Initiative
+Rayfin record UUID, never the human-facing `PRJ-###` business identifier.
 
 For example:
 
@@ -94,6 +113,13 @@ The authorization helper receives this same record UUID as `initiative_id` for
 an Initiative or a child record whose ownership is inherited from its source
 Initiative. `initiativeId` values such as `PRJ-013` remain business and display
 identifiers only; they must not be used to resolve authorization ownership.
+
+The function requires an exact trusted issuer and audience, a non-expired
+numeric `exp`, a non-empty `sub`, and a non-empty `groups` array containing
+Entra object IDs. Entra group overage indicators such as `hasgroups` or
+`_claim_names.groups` are rejected because this MVP has no configured group
+resolution endpoint. A caller must be provisioned with the required group
+claims before authorization can succeed.
 
 ## Roles
 
