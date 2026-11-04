@@ -265,6 +265,27 @@ must retain the Object ID for audit traceability. Storing all three actor values
 requires history access controls and retention consistent with organizational
 privacy policy; profile changes must not rewrite historical snapshots.
 
+MonthlyUpdate saves use optimistic concurrency control. The client receives a
+server-issued `rowVersion` token when supported by Rayfin/Fabric; otherwise it
+receives the current `updatedAt` value as the opaque concurrency token. Every
+save must submit the originally loaded token. The server re-reads the current
+row and rejects a mismatch before any history version is allocated or either
+record is changed. The conflict response is:
+
+```text
+This Monthly Update has been modified by another user.
+
+Current Version: {versionNumber}
+Last Updated: {updatedAt}
+Updated By: {changedByDisplayName}
+
+Please reload before saving.
+```
+
+Only a token-matching successful authorized update may create one history row,
+allocate a history version, and update the current MonthlyUpdate. A stale
+rejection creates no audit history and does not modify current state.
+
 Phase C will wrap the same write path with one transaction covering the prior
 state read, version allocation, history insert, and current-row mutation. A
 no-op update produces no history revision. Current and history writes must not

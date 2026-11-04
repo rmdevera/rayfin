@@ -46,6 +46,7 @@ export class Initiative implements AuditFields {
   @text({ max: 200 }) createdBy!: string;
   @text({ max: 200 }) updatedBy!: string;
   @many(() => MonthlyUpdate) monthlyUpdates?: MonthlyUpdate[];
+  @many(() => MonthlyUpdateHistory) monthlyUpdateHistory?: MonthlyUpdateHistory[];
   @many(() => StageHistory) stageHistory?: StageHistory[];
   @many(() => Milestone) milestones?: Milestone[];
   @many(() => Dependency) dependencies?: Dependency[];
@@ -145,6 +146,30 @@ export class MonthlyUpdate implements AuditFields {
   @date() updatedAt!: Date;
   @text({ max: 200 }) createdBy!: string;
   @text({ max: 200 }) updatedBy!: string;
+  @many(() => MonthlyUpdateHistory) history?: MonthlyUpdateHistory[];
+}
+
+@entity()
+@authenticated('read')
+export class MonthlyUpdateHistory {
+  @uuid() historyId!: string;
+  @uuid() monthlyUpdate_id!: string;
+  @one(() => MonthlyUpdate) monthlyUpdate!: MonthlyUpdate;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @date() reportingMonth!: Date;
+  @int() versionNumber!: number;
+  @set('Green', 'Amber', 'Red') deliveryConfidence!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') resourcingCapacity!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') dependenciesDecisions!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') benefitsChangeImpact!: 'Green' | 'Amber' | 'Red';
+  @set('Green', 'Amber', 'Red') overallRAG!: 'Green' | 'Amber' | 'Red';
+  @text({ max: 4000 }) commentary!: string;
+  @text({ max: 4000 }) nextActions!: string;
+  @date() changedAt!: Date;
+  @text({ max: 200 }) changedByObjectId!: string;
+  @text({ max: 200 }) changedByDisplayName!: string;
+  @text({ max: 320 }) changedByUPN!: string;
 }
 
 @entity()

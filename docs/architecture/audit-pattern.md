@@ -147,7 +147,7 @@ The final entity contract is:
 
 ```text
 MonthlyUpdateHistory
-	id: UUID
+	historyId: UUID
 	monthlyUpdate_id: UUID -> MonthlyUpdate
 	initiative_id: UUID -> Initiative
 	reportingMonth: date       // normalized UTC month start
@@ -173,6 +173,14 @@ display name, email address, manager, or other Entra profile attributes change.
 `changedAt` and all three actor fields describe the update that replaced the
 captured snapshot. History rows have no client-editable audit fields and cannot
 be updated or deleted through normal application APIs.
+
+Phase C3 adds this typed, read-only entity and its relationships only. The
+`versionNumber` field is part of the schema contract but is not allocated or
+validated by C3. History rows are not created by C3, and no transaction,
+optimistic concurrency check, revision query, or Power BI view is implemented
+in this phase. The append-only behavior is enforced for normal application
+workflows by exposing the entity as read-only; the future server-side history
+writer remains the only approved creation path.
 
 Versioning is scoped to `(initiative_id, reportingMonth)`. The first accepted
 update after creation writes version 1, and each later accepted state-changing
@@ -207,6 +215,59 @@ validation occur before mutation; the database uniqueness guard remains
 authoritative for create races. The create path is atomic for the current row
 only and intentionally does not manufacture History version 1.
 
+## Approved MonthlyUpdate concurrency model
+
+MonthlyUpdate uses optimistic concurrency control. The concurrency token is
+`rowVersion` when Rayfin/Fabric provides a true supported row-version field.
+Because the current Rayfin contract does not establish such a field, the
+implementation fallback is `updatedAt`, treated as an opaque server-issued
+token and returned with every MonthlyUpdate read. The implementation must not
+silently substitute a client-generated timestamp.
+
+The client must submit the token it originally loaded with every save. The
+authoritative write operation re-reads the current row and compares the
+submitted token with the current token before opening the history mutation
+boundary. If they differ, the operation rejects the save without creating
+history, allocating a history version, or changing the current row.
+
+```mermaid
+flowchart TD
+	A[Client loads MonthlyUpdate and token] --> B[Client submits original token]
+	B --> C[Authorize and validate request]
+	C --> D[Read current MonthlyUpdate and token]
+	D --> E{Token matches?}
+	E -->|No| F[Return concurrency conflict; no writes]
+	E -->|Yes| G[Begin successful-update transaction]
+	G --> H[Capture prior snapshot]
+	H --> I[Allocate next history version]
+	I --> J[Insert MonthlyUpdateHistory]
+	J --> K[Update MonthlyUpdate and token]
+	K --> L[Commit atomically]
+```
+
+The approved conflict response is:
+
+```text
+This Monthly Update has been modified by another user.
+
+Current Version: {versionNumber}
+Last Updated: {updatedAt}
+Updated By: {changedByDisplayName}
+
+Please reload before saving.
+```
+
+`versionNumber` in this message is the current MonthlyUpdate/history revision
+context exposed by the operation; it is not the submitted stale token. A
+rejected stale update is not an authorized successful change and must not
+create a MonthlyUpdateHistory row. Only a token-matching successful update may
+allocate a history version, append history, and mutate MonthlyUpdate.
+
+Optimistic comparison prevents stale overwrites; the database transaction and
+current-row uniqueness guard still protect the successful write from races
+that occur after comparison. A transaction conflict must fail or retry the
+same authorized operation without bypassing the token check.
+
 ## Reporting guidance
 
 Power BI consumes both entities at separate grains:
@@ -223,6 +284,10 @@ and `changedByUPN`. Power BI should display the human-readable display name and
 UPN while retaining the Object ID for audit traceability. A historical as-of
 report must select the latest applicable history snapshot for each key, while a
 current-state report must never infer current state from history alone.
+The concurrency token is operational write metadata, not a reporting grain or
+history version. Power BI may expose `updatedAt` for diagnostics, but must not
+use a client token to join facts or infer authorization. Rejected stale saves
+create no history row and therefore do not appear as revisions.
 
 ### Actor snapshot tradeoffs and controls
 
@@ -255,7 +320,7 @@ history boundary or expose mutable history to clients.
 
 Add a typed, append-only `MonthlyUpdateHistory` entity with:
 
-- `id: UUID`.
+- `historyId: UUID`.
 - `monthlyUpdate_id: UUID` and relationship to `MonthlyUpdate`.
 - `initiative_id: UUID` and relationship to `Initiative`.
 - normalized UTC `reportingMonth`.
@@ -267,9 +332,10 @@ Add a typed, append-only `MonthlyUpdateHistory` entity with:
 - authenticated Entra object ID `changedByObjectId`.
 - immutable-at-write `changedByDisplayName` and `changedByUPN` snapshots.
 
-The entity must not expose create, update, or delete permissions to normal
+The C3 entity must not expose create, update, or delete permissions to normal
 clients. Its fields are a complete prior-state snapshot; no JSON delta or
-changed-field list is required for the first implementation.
+changed-field list is required. Version allocation, history writes, and
+transaction enforcement are later implementation work.
 
 ### 2. Required schema changes
 
@@ -278,7 +344,8 @@ Implement the schema and database migration together:
 1. Add the `MonthlyUpdateHistory` table/entity and both relationships.
 2. Add a foreign key to the current `MonthlyUpdate` row and the Initiative.
 3. Enforce normalized month storage and the approved controlled-value domains.
-4. Add a uniqueness guard for `(initiative_id, reportingMonth, versionNumber)`.
+4. Reserve the documented `versionNumber` field; do not allocate versions or
+	add the version uniqueness guard in C3.
 5. Add retrieval indexes for `(initiative_id, reportingMonth, versionNumber)` and
 	 `(monthlyUpdate_id, versionNumber)` in descending version order where
 	 supported.
@@ -286,8 +353,9 @@ Implement the schema and database migration together:
 	 `(initiative_id, reportingMonth)`.
 
 The migration must be deployable independently of application code and must
-verify foreign keys, uniqueness, and index effectiveness before enabling the
-history write operation.
+verify foreign keys and schema shape. Version uniqueness, write enablement,
+transaction behavior, and index effectiveness for revision retrieval belong to
+later phases.
 
 ### 3. Transaction boundaries
 
@@ -318,8 +386,11 @@ version. Versions are never reused after a committed history row.
 ### 5. Concurrency considerations
 
 - The current MonthlyUpdate unique guard resolves concurrent creates.
-- The current-row lock or equivalent serializable transaction prevents two
-	updates from capturing the same prior state or allocating the same version.
+- Optimistic token comparison rejects stale updates before history or current
+	row mutation.
+- The successful-update transaction must still serialize the prior-state read,
+	version allocation, history insert, and current mutation when two matching
+	requests race after their reads.
 - A unique-key or deadlock failure must be translated into a bounded retry or a
 	deterministic conflict response; it must never be silently ignored.
 - The handler must re-read the authoritative current row after a create race
@@ -383,6 +454,99 @@ not mix that decision into the initial entity deployment.
 
 Completion requires all four stages, migration verification, failure-path tests,
 and confirmation that Power BI current and revision facts remain separate.
+
+## Phase C implementation readiness and risk assessment
+
+The audit contract is design-complete, but the implementation is not yet
+production-ready. The following assessment separates decisions already fixed by
+the contract from engineering work and remaining API policy decisions.
+
+### 1. Version allocation
+
+**Classification:** Resolved by contract; requires implementation. No new
+business decision is required for the basic allocation rule.
+
+| Risk | Likelihood | Impact | Recommended mitigation | Before Phase C implementation? |
+| --- | --- | --- | --- | --- |
+| Two updates calculate the same `MAX(versionNumber) + 1`. | High if implemented without serialization | High | Lock or serialize the current row, allocate and insert the version in the same transaction, and enforce `(initiative_id, reportingMonth, versionNumber)` uniqueness. | Yes |
+| A failed transaction leaves a consumed or duplicated version. | Medium | High | Allocate only inside the transaction; verify rollback and retry tests prove that committed versions are contiguous and failed versions are not committed. | Yes |
+| History versions are allocated for the wrong normalized month. | Medium | High | Normalize the month before lookup, locking, and allocation; test timezone boundary inputs. | Yes |
+
+### 2. Concurrent MonthlyUpdate edits
+
+**Classification:** Conflict policy is resolved by approval; implementation
+and concurrency testing remain required.
+
+| Risk | Likelihood | Impact | Recommended mitigation | Before Phase C implementation? |
+| --- | --- | --- | --- | --- |
+| Two edits capture the same prior state or overwrite each other while both appear successful. | High without row serialization | High | Serialize updates by current `(initiative_id, reportingMonth)` row and create exactly one history snapshot per committed state change. | Yes |
+| A stale client silently wins with last-write-wins behavior. | Medium | High | Require the originally loaded `rowVersion` or `updatedAt` token and reject mismatches with the approved conflict response. | Yes |
+| A create race produces a second current row. | Low after the B.5.4 guard, High before migration | High | Reconcile duplicates, deploy the current-row unique guard, and re-read after a unique-key conflict. | Yes |
+
+### 3. Atomic current/history writes
+
+**Classification:** Transaction boundary is resolved by contract; requires
+implementation and database capability verification.
+
+| Risk | Likelihood | Impact | Recommended mitigation | Before Phase C implementation? |
+| --- | --- | --- | --- | --- |
+| Current row commits but history insert fails, or history commits without the current mutation. | Medium | High | Use one database transaction covering prior-state read, version allocation, history insert, and current update; add forced-failure tests. | Yes |
+| The Rayfin data client cannot provide the required transaction or locking semantics. | Medium | High | Prove the supported Fabric/MSSQL transaction API with a narrow spike before implementing the handler; use a database-side procedure or equivalent only if required. | Yes |
+| Authorization or validation occurs after a mutation has started. | Low | High | Keep authorization, Initiative resolution, normalization, and validation before the mutation transaction. | Yes |
+
+### 4. Retry handling
+
+**Classification:** Requires implementation and a business decision on retry
+semantics and idempotency.
+
+| Risk | Likelihood | Impact | Recommended mitigation | Before Phase C implementation? |
+| --- | --- | --- | --- | --- |
+| A transient deadlock or serialization conflict causes a committed request to be retried and creates a duplicate revision. | Medium | High | Retry only known transient database errors, bound attempts, and re-read the authoritative current row after each failed attempt. | Yes |
+| A client retries after a timeout although the original transaction committed. | Medium | High | Define whether the API uses an idempotency key or a deterministic state/version check; return the committed current result without appending a second revision. | Yes |
+| Permanent validation or authorization failures are retried unnecessarily. | Medium | Medium | Classify errors into retryable transient failures and non-retryable input/access failures with stable error codes. | Yes |
+
+### 5. Rollback handling
+
+**Classification:** Resolved by contract; requires implementation and failure
+path testing.
+
+| Risk | Likelihood | Impact | Recommended mitigation | Before Phase C implementation? |
+| --- | --- | --- | --- | --- |
+| A partial failure leaves a current row without its prior snapshot. | Medium | High | Roll back the complete transaction and verify current/history counts and values after injected failures at each write step. | Yes |
+| Application error handling reports failure after commit or success before commit. | Medium | High | Treat commit as the success boundary; return success only after commit and make post-timeout reconciliation observable. | Yes |
+| Operational recovery retries a failed transaction with a changed payload. | Low to Medium | High | Persist a correlation ID, record structured outcome status, and require the retry path to re-read current state before mutation. | Yes |
+
+### 6. Power BI history reporting
+
+**Classification:** Reporting grain and source responsibilities are resolved;
+requires implementation of views, refresh logic, and measures. No new business
+decision is required for the approved current-versus-history split.
+
+| Risk | Likelihood | Impact | Recommended mitigation | Before Phase C implementation? |
+| --- | --- | --- | --- | --- |
+| History rows are joined into current facts and inflate portfolio counts. | Medium | High | Publish separate `FactMonthlyUpdate` and `FactMonthlyUpdateRevision` objects and prohibit union-based current measures. | Yes, before reporting release |
+| As-of reports interpret a prior snapshot as the current state or ignore that initial creates have no history row. | Medium | High | Provide a documented version-selection measure and explicitly label the initial-create coverage limitation. | Yes, before reporting release |
+| Actor reporting joins on UPN or display name and breaks after profile changes. | Medium | Medium | Join and retain traceability through `changedByObjectId`; display the immutable name and UPN snapshots only as attributes. | Yes, before reporting release |
+| Large revision volumes make unfiltered history queries or refreshes slow. | Medium | Medium | Use the approved retrieval indexes, paginated queries, incremental refresh where available, and Initiative/month filters. | Before production reporting |
+
+### Readiness conclusion
+
+**Can MonthlyUpdateHistory implementation begin now? Yes, conditionally.**
+
+Entity and schema work can begin from the finalized contract, provided the
+existing B.5.4 duplicate reconciliation and current-row uniqueness migration
+are completed before enabling writes. The history write operation must not be
+released until the team has also:
+
+1. Verified Fabric/MSSQL transaction and row-serialization capabilities.
+2. Chosen the retry/idempotency policy for ambiguous client timeouts.
+3. Added failure-injection, concurrency, rollback, and version-allocation tests.
+4. Defined and validated separate Power BI current and revision views.
+
+There is no remaining ambiguity in the history fields, actor authority,
+initial-create behavior, version scope, transaction contents, or reporting
+grain. The remaining blockers are implementation capability, migration
+readiness and the remaining retry/idempotency policy decision above.
 
 ## Duplicate reconciliation
 

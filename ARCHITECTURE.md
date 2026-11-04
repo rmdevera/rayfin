@@ -220,6 +220,25 @@ use validated claims, Entra Object IDs, and ownership mappings; display name
 and UPN are reporting attributes only. B.5.4 and C1 do not implement the
 history entity, history writes, or transaction.
 
+MonthlyUpdate uses optimistic concurrency control. Use a true Rayfin/Fabric
+`rowVersion` field if the platform supports one; otherwise use the server-issued
+`updatedAt` value as the opaque token. Reads return the token, and every save
+must submit the originally loaded token. The write operation re-reads the
+current row and rejects a mismatch before history allocation or mutation. The
+approved response is: "This Monthly Update has been modified by another user.
+Current Version: {versionNumber}. Last Updated: {updatedAt}. Updated By:
+{changedByDisplayName}. Please reload before saving." A rejected stale update
+creates no MonthlyUpdateHistory record and changes no current state. Only a
+successful token-matching authorized update may allocate a history version,
+create history, and update MonthlyUpdate.
+
+Phase C3 adds the `MonthlyUpdateHistory` entity and schema only. The entity uses
+`historyId`, relates each row to one `MonthlyUpdate` and one `Initiative`, and
+is exposed as read-only to normal application workflows. `versionNumber` is a
+documented field but is not allocated or validated in C3. C3 does not implement
+history writes, atomic transactions, optimistic concurrency, revision
+retrieval, Power BI views, or UI changes.
+
 B7 validates the access token's exact issuer, audience, expiration, `sub`, and
 `groups` claims, requires `SG-PC-Rayfin-Users`, maps configured Entra group
 object IDs to the three approved role groups, and evaluates the MVP
