@@ -1,5 +1,36 @@
 # ADR-001: Audit Persistence Strategy
 
+## Plain-English Summary
+
+When someone changes a Monthly Update, the organisation needs to know what the
+previous information was, who made the change, and when it happened. The
+current Monthly Update is therefore kept as the latest version, while a
+separate history record preserves each earlier version.
+
+The first approach used two separate updates: one to save the history and one
+to save the new current information. That approach was rejected because one
+update could succeed while the other failed, leaving an incomplete or
+misleading audit trail. The approved approach requires both changes to succeed
+together or neither change to be saved.
+
+The system also checks that the person saving an update was working from the
+latest version. If another person has changed it first, the later save is
+rejected and the user must reload the information before trying again. This
+prevents one person's work from silently overwriting another person's work.
+
+The history keeps a complete copy of the previous update rather than only a
+list of individual field changes. This makes the record easier to understand,
+review, and report on. The Entra Object ID is used as the reliable identity of
+the person who made the change; their name and email address are also saved for
+readable historical reporting, but they are not used as the identity key.
+
+The preferred technical solution is a controlled stored procedure in the
+Fabric SQL Database. It can save the history and current information as one
+database operation while the application continues to decide who is allowed
+to make the change. This solution is approved for future implementation only
+after the connection, permissions, concurrency, rollback, and reporting tests
+have passed.
+
 ## Status
 
 Accepted for future implementation. The current C4 GraphQL write path remains
