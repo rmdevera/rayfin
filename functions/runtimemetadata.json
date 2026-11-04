@@ -115,6 +115,20 @@
         }
       ],
       "contextAudiences": []
+    },
+    {
+      "functionName": "validateInitiativeClassification",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "InitiativeClassificationValidationInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": []
     }
   ]
 }

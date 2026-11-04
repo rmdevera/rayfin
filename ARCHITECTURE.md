@@ -181,6 +181,12 @@ checks one existing Initiative, canonical lifecycle values, valid dates, and
 date ordering. B4 deliberately does not synchronize `currentStage` or detect
 overlapping StageHistory periods; overlap detection is future validation work.
 
+B5 adds `validateInitiativeClassification`, which validates the four
+Initiative-level workbook classifications, normalizes known variants, and
+returns canonical values. Unknown lookup values are rejected. `PriorityArea`,
+outcome descriptions, success measures, target values, and actual values are
+outside B5 scope.
+
 ## Power BI semantic model
 
 Use the operational entities as the source and expose curated SQL views or

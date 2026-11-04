@@ -50,6 +50,21 @@ type StageHistoryValidationInput = {
 	actualDate?: string;
 };
 
+type InitiativeClassificationValidationInput = {
+	serviceCategory: string;
+	pcCategory: string;
+	theme: string;
+	peopleOutcome: string;
+};
+
+type InitiativeClassificationValidationResult = {
+	valid: true;
+	serviceCategory: string;
+	pcCategory: string;
+	theme: string;
+	peopleOutcome: string;
+};
+
 const dependencyTypes = [
 	'Schedule',
 	'Data',
@@ -64,6 +79,46 @@ const dependencyTypes = [
 const criticalities = ['Low', 'Medium', 'High', 'Blocking'] as const;
 const dependencyStatuses = ['Open', 'Resolved', 'Archived'] as const;
 const lifecycleStages = ['Explore', 'Design', 'Deliver', 'Closure'] as const;
+const serviceCategories = [
+	'Manage Workforce Capacity',
+	'Build Workforce Capability',
+	'Enable People Management',
+	'Enable a Positive Workplace',
+	'Manage Pay and Recognition',
+	'Enable and Assure the People System',
+	'Communications and Government Services',
+] as const;
+const pcCategories = [
+	'People Policies & Protocols Uplift',
+	'P&C Digital Enablement Modernisation',
+	'People Data Uplift In corporate people services',
+	'P&C Change',
+	'Management Information Reporting',
+	'Bargaining',
+	'Talent Management Service Enhancement',
+	'I&D Service Review',
+	'Support Org Change and Org Change Uplift',
+	'TFR (Toal Fix REM)',
+	'Updating Job Descriptions Is up to JDs a P&C Responsibility',
+	'Capability Uplift',
+	'Miscellaneous',
+] as const;
+const themes = [
+	'Clear, Connected & Effective Services',
+	'Fair, Equitable and Sustainable Employment Conditions',
+	'Safe, Positive & Respectful Workplaces',
+	'Workforce, Mobility, Progression & Talent',
+	'Capability & Leadership Development',
+] as const;
+const peopleOutcomes = [
+	'Improved Workforce Capacity Resilience',
+	'Decreased Reliance on Overtime',
+	'Increased Workforce Professionalism',
+	'Improved Workforce Capability',
+	'Improved Employee Engagement',
+	'Improved NPS',
+	'Decrease in Staff Inappropriate Behavior',
+] as const;
 
 const udf = new UserDataFunctions();
 
@@ -82,6 +137,25 @@ function parseDate(value: string | undefined, fieldName: string): number | undef
 	}
 
 	return timestamp;
+}
+
+function normalizeLookupValue(
+	value: string,
+	fieldName: string,
+	approvedValues: readonly string[],
+	knownVariants: Readonly<Record<string, string>> = {},
+): string {
+	const normalized = value.trim().replace(/\s+/g, ' ');
+	const comparisonKey = normalized.toLocaleLowerCase();
+	const canonical = knownVariants[comparisonKey] ?? approvedValues.find(
+		(approvedValue) => approvedValue.toLocaleLowerCase() === comparisonKey,
+	);
+
+	if (!canonical) {
+		reject(`${fieldName} is not an approved workbook value.`);
+	}
+
+	return canonical;
 }
 
 udf.func(
@@ -280,5 +354,36 @@ udf.func(
 
 		return { valid: true };
 	},
+	[],
+);
+
+udf.func(
+	'validateInitiativeClassification',
+	(input: InitiativeClassificationValidationInput): InitiativeClassificationValidationResult => ({
+		valid: true,
+		serviceCategory: normalizeLookupValue(
+			input.serviceCategory,
+			'serviceCategory',
+			serviceCategories,
+			{
+				'enable an positive workplace': 'Enable a Positive Workplace',
+			},
+		),
+		pcCategory: normalizeLookupValue(input.pcCategory, 'pcCategory', pcCategories),
+		theme: normalizeLookupValue(
+			input.theme,
+			'theme',
+			themes,
+			{
+				'clear, connected and effective p&c services': 'Clear, Connected & Effective Services',
+				'fair, equitable and sustainable employment conditions.': 'Fair, Equitable and Sustainable Employment Conditions',
+				'safe, positive and respectful workplaces': 'Safe, Positive & Respectful Workplaces',
+				'workforce, mobility, progression and talent': 'Workforce, Mobility, Progression & Talent',
+				'capability and leadership development': 'Capability & Leadership Development',
+				'capability and leadership development (also teal)': 'Capability & Leadership Development',
+			},
+		),
+		peopleOutcome: normalizeLookupValue(input.peopleOutcome, 'peopleOutcome', peopleOutcomes),
+	}),
 	[],
 );

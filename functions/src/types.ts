@@ -51,4 +51,19 @@ export type AppFunctionsSchema = {
 		};
 		output: { valid: true };
 	};
+	validateInitiativeClassification: {
+		input: {
+			serviceCategory: string;
+			pcCategory: string;
+			theme: string;
+			peopleOutcome: string;
+		};
+		output: {
+			valid: true;
+			serviceCategory: string;
+			pcCategory: string;
+			theme: string;
+			peopleOutcome: string;
+		};
+	};
 };

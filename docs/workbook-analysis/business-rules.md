@@ -161,6 +161,39 @@ Target, actual, baseline, unit, owner, and measurement date are not workbook
 fields and must not be presented as managed metrics until benefit tracking is
 explicitly designed.
 
+## Initiative Classification Validation
+
+The B5 server-side validator accepts only these workbook lookup values.
+
+Service categories: `Manage Workforce Capacity`, `Build Workforce Capability`,
+`Enable People Management`, `Enable a Positive Workplace`, `Manage Pay and
+Recognition`, `Enable and Assure the People System`, and `Communications and
+Government Services`.
+
+P&C categories: `People Policies & Protocols Uplift`, `P&C Digital Enablement
+Modernisation`, `People Data Uplift In corporate people services`, `P&C Change`,
+`Management Information Reporting`, `Bargaining`, `Talent Management Service
+Enhancement`, `I&D Service Review`, `Support Org Change and Org Change Uplift`,
+`TFR (Toal Fix REM)`, `Updating Job Descriptions Is up to JDs a P&C
+Responsibility`, `Capability Uplift`, and `Miscellaneous`.
+
+Themes: `Clear, Connected & Effective Services`, `Fair, Equitable and
+Sustainable Employment Conditions`, `Safe, Positive & Respectful Workplaces`,
+`Workforce, Mobility, Progression & Talent`, and `Capability & Leadership
+Development`.
+
+People Outcomes: `Improved Workforce Capacity Resilience`, `Decreased Reliance
+on Overtime`, `Increased Workforce Professionalism`, `Improved Workforce
+Capability`, `Improved Employee Engagement`, `Improved NPS`, and `Decrease in
+Staff Inappropriate Behavior`.
+
+Inputs are trimmed, repeated whitespace is collapsed, and matching is
+case-insensitive. Known workbook variants, including `and` versus `&`,
+`Enable an Positive Workplace`, punctuation variants, and line-broken labels,
+are normalized to canonical values. Unknown values are rejected. `PriorityArea`,
+outcome descriptions, success measures, target values, and actual values remain
+deferred.
+
 ---
 
 ## Monthly Reporting
