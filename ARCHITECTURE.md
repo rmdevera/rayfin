@@ -11,6 +11,8 @@ The Rayfin data model in `data/entities.ts` is now the normalized operational
 model. It uses UUID primary keys for Rayfin and business identifiers such as
 `PRJ-###` and `EXT-###` for human-facing IDs. All string fields have explicit
 MSSQL lengths to avoid `NVARCHAR(MAX)` metadata problems.
+Authorization ownership is keyed by the Initiative record UUID; `PRJ-###` is
+never an authorization key.
 
 ## Entity model
 
@@ -200,7 +202,11 @@ groups, and evaluates the MVP resource/action matrix. Portfolio Administrators
 have portfolio-wide current-record access. Initiative Owners may create
 Initiatives, read the full portfolio, and write only records assigned through
 the controlled server-side Initiative ownership mapping. Viewers are
-read-only. ExternalInitiative uses the same visibility as Initiative.
+read-only. The ownership mapping is keyed by Initiative record UUID and Entra
+principal ID. The helper's `initiative_id` value is therefore the source
+Initiative record UUID for Initiative-owned child resources; `initiativeId`
+values such as `PRJ-013` are business identifiers only. ExternalInitiative uses
+the same visibility as Initiative.
 
 B7 does not use `businessOwner`, `lead`, email, or other free-text fields for
 authorization. Entra group claim values and ownership mappings are supplied by

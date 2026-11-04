@@ -76,7 +76,24 @@ The function host must map the approved group names to the Entra group claim
 values, normally group object IDs, through the server-only
 `RAYFIN_ENTRA_GROUP_CLAIM_VALUES` configuration. Initiative ownership is
 configured through the server-only `RAYFIN_INITIATIVE_OWNERSHIP_MAP` mapping.
-Neither mapping is accepted from a client request.
+Neither mapping is accepted from a client request. The ownership mapping key
+is the Initiative Rayfin record UUID, never the human-facing `PRJ-###`
+business identifier.
+
+For example:
+
+```json
+{
+  "6f2e7d2a-0e61-4d62-a4d3-7f4b4c0f1a20": [
+    "entra-owner-object-id"
+  ]
+}
+```
+
+The authorization helper receives this same record UUID as `initiative_id` for
+an Initiative or a child record whose ownership is inherited from its source
+Initiative. `initiativeId` values such as `PRJ-013` remain business and display
+identifiers only; they must not be used to resolve authorization ownership.
 
 ## Roles
 
@@ -118,10 +135,12 @@ business data, but do not use their free-text values for authorization. At MVP:
   in the future audit trail.
 
 Because the current entity does not contain principal-ID ownership fields, the
-MVP authorization layer should maintain a controlled mapping keyed by Rayfin
-record ID and Entra object ID, or use a trusted server-side ownership registry.
-Do not infer ownership by matching names, email strings, or the current Person
-entity role.
+MVP authorization layer should maintain a controlled mapping keyed by the
+Initiative Rayfin record UUID and Entra object ID, or use a trusted server-side
+ownership registry. The mapping must resolve to an existing Initiative record;
+its `initiativeId` value is not part of the authorization lookup. Do not infer
+ownership by matching names, email strings, business identifiers, or the
+current Person entity role.
 
 ### Future ownership
 
@@ -295,9 +314,9 @@ decision before production audit history is enabled.
 2. Use Portfolio Administrator as the sole canonical administrative role.
 3. Enforce all writes through server-side functions that resolve Entra claims and
    reject unauthorized calls independently of the UI.
-4. Use a controlled server-side ownership mapping for Initiative and
-   ExternalInitiative assignments because current free-text owner fields are not
-   authorization keys.
+4. Use a controlled server-side ownership mapping keyed by Initiative Rayfin
+  record UUID for Initiative assignments because current free-text owner fields
+  and `PRJ-###` business identifiers are not authorization keys.
 5. Give Portfolio Administrators portfolio-wide operational access; scope
    Initiative Owners to assigned source Initiatives; make Viewers read-only.
 6. Scope Dependencies to their source Initiative and require target visibility.
@@ -345,7 +364,8 @@ own privileged changes.
 - Confirm the authoritative Entra group owner and access-review cadence; MVP
   ownership is assigned to P&C Portfolio Administrators.
 - Confirm the technical mechanism for mapping Entra object IDs to Initiative
-  ownership before B7 authorization is implemented.
+  record UUIDs before B7 authorization is implemented. The mapping must not be
+  keyed by `PRJ-###` business identifiers.
 - Confirm whether Monthly commentary or next actions should remain non-sensitive
   if their content changes after MVP.
 - Confirm the future retention policy for MonthlyUpdateHistory when audit

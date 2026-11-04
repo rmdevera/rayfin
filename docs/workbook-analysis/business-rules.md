@@ -372,11 +372,25 @@ the full P&C portfolio only. External Initiatives use the same visibility
 rules as Initiatives.
 
 Authorization is resolved from validated token claims and controlled
-server-side ownership mappings. The mapping is keyed by Initiative identifier
-and Entra principal ID. Free-text `businessOwner`, `lead`, and email fields are
-display/accountability data only and are never authorization keys. The same
-source-Initiative ownership rule applies to Dependencies, Monthly Updates, and
-StageHistory.
+server-side ownership mappings. The mapping is keyed by the Initiative Rayfin
+record UUID and Entra principal ID. The human-facing `initiativeId` value,
+which follows the `PRJ-###` format, is a business and display identifier only
+and must not be used as an authorization key. Free-text `businessOwner`,
+`lead`, and email fields are display/accountability data only and are never
+authorization keys. The same source-Initiative ownership rule applies to
+Dependencies, Monthly Updates, and StageHistory.
+
+The ownership mapping uses this shape:
+
+```json
+{
+	"6f2e7d2a-0e61-4d62-a4d3-7f4b4c0f1a20": ["entra-owner-object-id"]
+}
+```
+
+The B7 authorization helper's `initiative_id` input must contain that Initiative
+record UUID. For child resources, it is the source Initiative record UUID, not
+the child record ID and not a `PRJ-###` value.
 
 B7 exposes `authorizeMvpAction` for the resource/action matrix. It requires the
 P&C Users group, maps approved group claims to the three MVP roles, and rejects
