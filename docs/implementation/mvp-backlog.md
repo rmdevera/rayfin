@@ -118,9 +118,13 @@ minimum business-review slice.
 - **Description:** Add typed, append-only revision storage for Monthly Updates.
 - **Acceptance criteria:**
   - History stores the Monthly Update relationship, Initiative, month, version,
-    change type, all RAG values, commentary, next actions, actor, and timestamp.
+    all RAG values, commentary, next actions, Entra actor object ID, and server timestamp.
+  - History stores full prior snapshots rather than field-level deltas.
+  - Initial current-row creation produces no history row.
+  - The first state-changing update is version 1 per Initiative/month and later versions are sequential.
   - History records are exposed as read-only to normal users.
   - Current and history entities have distinct reporting grains.
+  - The C2 implementation sequence is entity/schema, history write, atomic transaction, then retrieval.
 
 ### DATA-007 - Add MonthlyUpdate composite uniqueness support
 
@@ -254,8 +258,12 @@ minimum business-review slice.
 - **Description:** Finalize version numbering, `Created` versus `Updated`, actor,
   timestamp, and optional change-reason semantics.
 - **Acceptance criteria:**
-  - Initial create behavior is defined.
+  - Full-snapshot versus delta storage is defined as full snapshots.
+  - Initial create behavior is defined as no history row.
   - Version ordering is unambiguous.
+  - Actor identity is the authenticated Entra principal object ID.
+  - Current and history reporting responsibilities are separate.
+  - The transaction covers prior-state read, version allocation, history insert, and current mutation.
   - History immutability and retention rules are documented.
 
 ### AUD-002 - Implement atomic MonthlyUpdate plus history write
@@ -268,10 +276,13 @@ minimum business-review slice.
 - **Description:** Append the prior state before updating the current row in one
   serialized or transactional operation.
 - **Acceptance criteria:**
-  - Every successful edit produces exactly one history revision.
+  - Every successful state-changing edit produces exactly one history revision.
+  - A no-op edit produces no history revision.
   - Current and history writes cannot partially succeed.
   - Actor and timestamp are captured server-side.
   - Failure leaves current and history data consistent.
+  - Concurrent updates serialize prior-state capture and version allocation.
+  - Transient conflicts have bounded retry or deterministic conflict behavior.
 
 ### AUD-003 - Add read-only revision queries and permissions
 
@@ -283,8 +294,25 @@ minimum business-review slice.
 - **Description:** Expose paginated, ordered revision history to authorized users.
 - **Acceptance criteria:**
   - Revisions are ordered by version and change time.
+  - Retrieval is paginated and supports Initiative/month and current-update filters.
   - History cannot be edited through the API.
   - Unauthorized users cannot read restricted history.
+
+### AUD-005 - Execute Phase C2 MonthlyUpdateHistory implementation plan
+
+- **Priority:** P1
+- **Estimate:** Large
+- **Dependencies:** DATA-006, DATA-007, AUD-001, AUD-002, AUD-003.
+- **Files:** Entity/schema definitions, database migration, Monthly Update write handler, revision query handler, transaction and migration tests, Power BI views.
+- **Description:** Implement the approved C2 sequence for typed history storage, atomic current-plus-history writes, and authorized revision retrieval.
+- **Acceptance criteria:**
+  - Entity and schema migration are deployed and verified before history writes are enabled.
+  - History stores full prior snapshots; initial creates produce no history row.
+  - Version allocation is serialized per Initiative/month and failed transactions consume no version.
+  - Current and history writes commit or roll back together.
+  - Revision retrieval is read-only, authorized, paginated, and stable-ordered.
+  - Power BI current and revision facts remain separate.
+  - Existing current rows are not assigned fabricated history version 1.
 
 ### AUD-004 - Separate current and revision reporting facts
 

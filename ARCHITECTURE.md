@@ -206,10 +206,19 @@ constraint is applied using a deterministic survivor rule and a migration
 exception report. Direct client mutation of MonthlyUpdate is outside the
 production contract.
 
-The future Phase C integration point is this same operation: an update will
-capture the prior current state into immutable `MonthlyUpdateHistory` and then
-mutate the current row within one transaction. B.5.4 does not add the history
-entity, history writes, or transaction implementation.
+Phase C1 finalizes the future integration contract: `MonthlyUpdateHistory`
+stores immutable full snapshots of the prior current state, not field-level
+deltas. Initial creation produces no history row. The first state-changing
+update is version 1 for the Initiative/month key, with later updates numbered
+sequentially. `changedByObjectId` is the authenticated Entra principal object
+ID and source of truth; `changedByDisplayName` and `changedByUPN` are immutable
+snapshots captured at update time. `changedAt` is server time. Profile changes
+must not rewrite historical actor snapshots. Phase C will read the prior state,
+allocate the next version, insert history, and mutate the current row in one
+transaction. A no-op update creates no history row. Authorization continues to
+use validated claims, Entra Object IDs, and ownership mappings; display name
+and UPN are reporting attributes only. B.5.4 and C1 do not implement the
+history entity, history writes, or transaction.
 
 B7 validates the access token's exact issuer, audience, expiration, `sub`, and
 `groups` claims, requires `SG-PC-Rayfin-Users`, maps configured Entra group
@@ -246,6 +255,7 @@ Power BI queries with these names:
 | Semantic object | Source | Grain |
 | --- | --- | --- |
 | FactMonthlyUpdate | MonthlyUpdate | One initiative per reporting month |
+| FactMonthlyUpdateRevision | MonthlyUpdateHistory | One prior snapshot per committed update version |
 | FactStageHistory | StageHistory | One stage history record |
 | FactMilestone | Milestone | One milestone |
 | DimInitiative | Initiative | One initiative |

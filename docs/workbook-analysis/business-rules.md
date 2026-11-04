@@ -248,9 +248,27 @@ latest valid `updatedAt`, then `createdAt`, then stable smallest record UUID,
 preserve discarded rows in an export or quarantine report, and record unresolved
 cases for business review. It must not depend on arbitrary query order.
 
-Phase C will wrap the same write path with the MonthlyUpdateHistory boundary:
-the prior current state is captured before an update and the history append plus
-current-row mutation occur atomically. History is not implemented in B.5.4.
+Phase C1 finalizes the MonthlyUpdateHistory contract. History stores the full
+prior current snapshot, not field-level deltas. Initial creation produces no
+history row. The first state-changing update writes history version 1 for the
+Initiative and normalized reporting month; later updates increment that version
+by one. The authenticated Entra principal object ID is recorded as
+`changedByObjectId`; the authenticated display name and UPN are captured as
+`changedByDisplayName` and `changedByUPN` snapshots, with server time as
+`changedAt`. Object ID remains the source of truth for audit and authorization.
+Display name and UPN are reporting attributes only and are never rewritten when
+the user's display name, email address, manager, or Entra profile changes.
+
+Authorization continues to use validated Entra claims, Entra Object IDs, and
+ownership mappings. Power BI may display the captured display name and UPN but
+must retain the Object ID for audit traceability. Storing all three actor values
+requires history access controls and retention consistent with organizational
+privacy policy; profile changes must not rewrite historical snapshots.
+
+Phase C will wrap the same write path with one transaction covering the prior
+state read, version allocation, history insert, and current-row mutation. A
+no-op update produces no history revision. Current and history writes must not
+partially succeed. History is not implemented in B.5.4 or C1.
 
 
 ---

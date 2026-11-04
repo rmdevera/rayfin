@@ -130,26 +130,33 @@ mechanism that can be relied on here.
 
 ### Option 2: Dedicated MonthlyUpdateHistory entity
 
-Keep one current `MonthlyUpdate` row and append a history row before every
-successful change. A proposed history record contains:
+Keep one current `MonthlyUpdate` row and append a full history snapshot before
+every successful state-changing update. History stores the prior state rather
+than a field-level delta. A history record contains:
 
 - `id`
 - `monthlyUpdate_id`
 - `initiative_id`
 - `reportingMonth`
-- `versionNumber`
-- `changeType` (`Created` or `Updated`)
+- `versionNumber` (first update is version 1 per Initiative/month)
 - all four component RAG values
 - `overallRAG`
 - `commentary`
 - `nextActions`
-- `changedAt`
-- `changedBy`
-- optional `changeReason`
+- `changedAt` (server timestamp of the replacement)
+- `changedByObjectId` (authoritative Entra principal object ID)
+- `changedByDisplayName` (immutable display-name snapshot)
+- `changedByUPN` (immutable UPN snapshot)
 
-History rows are append-only. Users edit the current update; they do not edit or
-delete history rows. A delete of the current update should be disabled or
-represented as a controlled status/action with an audit event.
+An initial create produces no history row. History rows are append-only. Users
+edit the current update; they do not edit or delete history rows. A delete of
+the current update should be disabled or represented as a controlled
+status/action with an audit event.
+
+`changedByObjectId` is the audit and authorization source of truth. Display
+name and UPN are reporting attributes captured at update time and must not be
+rewritten when a user's directory profile changes. Authorization continues to
+use validated Entra claims, Entra Object IDs, and ownership mappings.
 
 **Advantages**
 
@@ -168,7 +175,7 @@ represented as a controlled status/action with an audit event.
 
 **Reporting impacts**
 
-- Current dashboards use `MonthlyUpdate` only.
+- Current dashboards use `MonthlyUpdate`.
 - Audit and revision reports use `MonthlyUpdateHistory`.
 - Historical business reporting must choose between latest-as-known and
   as-submitted snapshots; the choice must be documented in each report.
@@ -178,14 +185,15 @@ represented as a controlled status/action with an audit event.
 - Keep `FactMonthlyUpdate` at one row per initiative/month for current
   portfolio reporting.
 - Add an optional `FactMonthlyUpdateRevision` at one row per history version
-  for audit and change analysis.
+  for audit and change analysis, including display name and UPN snapshots while
+  retaining Object ID for traceability.
 - Relate both facts to `DimInitiative` and `DimDate`; do not union revisions
   into the current fact table.
 
 **Assessment**
 
-Recommended MVP audit design if the business requires historical changes from
-the first release.
+Recommended audit design. The first update after a current row is created is
+version 1; creation itself is intentionally not represented in history.
 
 ### Option 3: General append-only AuditEvent entity
 
@@ -232,6 +240,11 @@ Implement Option 2 for Monthly Updates:
 
 - Add a dedicated `MonthlyUpdateHistory` entity.
 - Keep one current `MonthlyUpdate` per Initiative/month.
+- Store immutable full snapshots in history rather than field-level deltas.
+- Record the authenticated Entra principal object ID as `changedByObjectId`,
+  with immutable `changedByDisplayName` and `changedByUPN` snapshots.
+- Write the prior snapshot, next version, and current mutation in one transaction.
+- Do not create a history row when the current record is initially created.
 - Enable a server-side function for normalize, validate, calculate, update, and
   history append behavior.
 - Add a race-safe database unique index or transaction guard for
@@ -266,7 +279,7 @@ Maintain two distinct grains:
 | Model object | Grain | Purpose |
 | --- | --- | --- |
 | `FactMonthlyUpdate` | One current row per Initiative/month | Current portfolio health and latest RAG reporting |
-| `FactMonthlyUpdateRevision` | One row per saved Monthly Update version | Audit, revision, and change analysis |
+| `FactMonthlyUpdateRevision` | One row per prior Monthly Update snapshot/version | Audit, revision, and change analysis |
 
 Measures for current dashboards must filter `FactMonthlyUpdate`, not the history
 fact. Revision measures should explicitly use version fields and should not
