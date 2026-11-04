@@ -17,4 +17,16 @@
  */
 
 export type AppFunctionsSchema = {
+	validateInitiativeIdentifier: {
+		input: { initiativeId: string; initiativeRecordId?: string };
+		output: { valid: true };
+	};
+	validateExternalInitiativeIdentifier: {
+		input: { externalInitiativeId: string; externalInitiativeRecordId?: string };
+		output: { valid: true };
+	};
+	validateDependencyIdentifier: {
+		input: { dependencyId: string; dependencyRecordId?: string };
+		output: { valid: true };
+	};
 };

@@ -153,19 +153,24 @@ layer before enabling production writes:
 The current `rayfin.yml` enables `services.functions` with the Rayfin 1.36.2
 requirements: an explicit `functions` path, an npm build command, and
 application authentication. The `functions/` package is scaffolded with
-`@microsoft/fabric-user-data-functions` 1.36.2 and currently registers no
-handlers. This enables subsequent server-side validation work without adding
-business logic to B1.
+`@microsoft/fabric-user-data-functions` 1.36.2. B2 registers only identifier
+validation handlers for Initiative, ExternalInitiative, and Dependency.
 
 The scaffold requires the Functions package to build with `npm run build`.
 Local function settings are ignored from source control. The server-side
 function host must be deployed and tested before production writes rely on its
 behavior.
 
-With B1 enabled, subsequent work can add server-side validation handlers for
-dependency targets, lifecycle stages, MonthlyUpdate uniqueness and RAG
-calculation, followed by authorization and audit workflows. None of those
-handlers are implemented in B1.
+The identifier handlers enforce `PRJ-###`, `EXT-###`, and `DEP-###` formats,
+check uniqueness through the typed data client, and verify that an existing
+Initiative's identifier is unchanged. The Initiative entity's unique decorator
+remains the database-level uniqueness backstop; the function checks provide
+actionable validation before writes. The handlers do not validate dependency
+targets, lifecycle stages, Monthly Updates, authorization, or audit history.
+
+The remaining server-side work can add dependency-target, lifecycle-stage,
+MonthlyUpdate, authorization, and audit handlers without changing this
+identifier contract.
 
 ## Power BI semantic model
 

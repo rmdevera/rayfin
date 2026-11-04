@@ -2,23 +2,70 @@
   "schemaVersion": "2.0",
   "functions": [
     {
-      "functionName": "helloWorld",
+      "functionName": "validateInitiativeIdentifier",
       "delegateParameters": [
         {
-          "name": "firstName",
-          "type": "string",
+          "name": "input",
+          "type": "InitiativeIdentifierInput",
           "optional": false,
           "hasDefault": false,
           "position": 0,
           "isFabricParameter": false
         },
         {
-          "name": "lastName",
-          "type": "string",
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
           "optional": false,
           "hasDefault": false,
           "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "validateExternalInitiativeIdentifier",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "ExternalInitiativeIdentifierInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
           "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "validateDependencyIdentifier",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "DependencyIdentifierInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
         }
       ],
       "contextAudiences": []

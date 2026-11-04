@@ -22,6 +22,11 @@ PRJ-###
 
 Must be unique.
 
+The server-side identifier validation function rejects any other format and
+rejects an identifier already used by another Initiative. When updating an
+existing Initiative, its stored identifier must match the submitted value;
+existing Initiative IDs cannot be changed after creation.
+
 ---
 
 ## External Initiative IDs
@@ -31,6 +36,20 @@ Format:
 EXT-###
 
 Must be unique.
+
+The server-side identifier validation function rejects any other format and
+rejects an identifier already used by another External Initiative.
+
+
+## Dependency IDs
+
+Format:
+
+DEP-###
+
+Must be unique. The server-side identifier validation function rejects any
+other format or an identifier already used by another Dependency. This rule
+does not validate dependency targets, type, criticality, or status.
 
 
 ## Initiative Controlled Values
