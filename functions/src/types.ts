@@ -33,6 +33,31 @@ export type AppFunctionsSchema = {
 		input: Partial<AppFunctionsSchema['createInitiative']['input']> & { initiativeRecordId: string };
 		output: { id: string; initiativeId: string };
 	};
+	changeInitiativeStatus: {
+		input: {
+			initiativeRecordId: string;
+			newStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+			reason?: string;
+			notes?: string;
+		};
+		output: {
+			valid: true;
+			noOp: boolean;
+			initiative: { id: string; initiativeId: string; status: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' };
+			statusHistory?: {
+				id: string;
+				initiative_id: string;
+				oldStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+				newStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+				changedAt: string;
+				changedByObjectId: string;
+				changedByDisplayName: string;
+				changedByUPN: string;
+				reason?: string;
+				notes?: string;
+			};
+		};
+	};
 	createDependency: {
 		input: {
 			dependencyId: string;

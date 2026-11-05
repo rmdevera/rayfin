@@ -1,4 +1,7 @@
 {
+  "scripts": {
+    "test": "npm --prefix functions test"
+  },
   "dependencies": {
     "@microsoft/rayfin-client": "^1.36.2",
     "@microsoft/rayfin-core": "^1.36.2",

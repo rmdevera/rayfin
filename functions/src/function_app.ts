@@ -72,12 +72,24 @@ type MonthlyUpdateRecord = IdentifierRecord & {
 	createdBy: string;
 	updatedBy: string;
 };
+type StatusHistoryRecord = IdentifierRecord & {
+	initiative_id: string;
+	oldStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+	newStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+	changedAt: Date;
+	changedByObjectId: string;
+	changedByDisplayName: string;
+	changedByUPN: string;
+	reason?: string;
+	notes?: string;
+};
 type IdentifierDataSchema = {
 	Initiative: InitiativeRecord;
 	ExternalInitiative: ExternalInitiativeRecord;
 	Dependency: DependencyRecord;
 	StageHistory: StageHistoryRecord;
 	MonthlyUpdate: MonthlyUpdateRecord;
+	StatusHistory: StatusHistoryRecord;
 };
 
 type IdentifierResult = { valid: true };
@@ -176,6 +188,18 @@ type InitiativeFields = Pick<InitiativeRecord,
 	| 'changeDescription' | 'expectedBenefits'>;
 type InitiativeCreateInput = InitiativeFields;
 type InitiativeUpdateInput = Partial<InitiativeFields> & { initiativeRecordId: string };
+type InitiativeStatusChangeInput = {
+	initiativeRecordId: string;
+	newStatus: InitiativeRecord['status'];
+	reason?: string;
+	notes?: string;
+};
+type InitiativeStatusChangeResult = {
+	valid: true;
+	noOp: boolean;
+	initiative: InitiativeRecord;
+	statusHistory?: StatusHistoryRecord;
+};
 type DependencyFields = Pick<DependencyRecord,
 	'dependencyId' | 'initiative_id' | 'target_initiative_id' | 'target_external_initiative_id'
 	| 'target_type' | 'dependencyType' | 'criticality' | 'status' | 'notes'>;
@@ -221,6 +245,7 @@ const dependencyTypes = [
 const criticalities = ['Low', 'Medium', 'High', 'Blocking'] as const;
 const dependencyStatuses = ['Open', 'Resolved', 'Archived'] as const;
 const lifecycleStages = ['Explore', 'Design', 'Deliver', 'Closure'] as const;
+const initiativeStatuses = ['Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed'] as const;
 const serviceCategories = [
 	'Manage Workforce Capacity',
 	'Build Workforce Capability',
@@ -702,27 +727,78 @@ udf.func(
 	[],
 );
 
+export const updateInitiative = async (
+	input: InitiativeUpdateInput,
+	context: RayfinContext<IdentifierDataSchema>,
+): Promise<InitiativeRecord> => {
+	const caller = authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
+	const current = await context.getDataClient().Initiative.findById(input.initiativeRecordId);
+	if (!current) {
+		reject('initiativeRecordId does not identify an existing Initiative.');
+	}
+	if (input.initiativeId !== undefined && !/^PRJ-\d{3}$/.test(input.initiativeId)) {
+		reject('initiativeId must match PRJ-###.');
+	}
+	if (input.initiativeId !== undefined && input.initiativeId !== current.initiativeId) {
+		reject('Existing Initiative IDs cannot be changed after creation.');
+	}
+	if (input.status !== undefined && input.status !== current.status) {
+		reject('Initiative status changes must use changeInitiativeStatus.');
+	}
+	const classification = normalizeInitiativeClassification({ ...current, ...input });
+	const { initiativeRecordId, ...initiativeData } = input;
+	return context.getDataClient().Initiative.update(
+		{ id: initiativeRecordId },
+		{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: caller.principalId },
+	);
+};
+
 udf.func(
 	'updateInitiative',
-	async (input: InitiativeUpdateInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeRecord> => {
-		const caller = authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
-		const current = await context.getDataClient().Initiative.findById(input.initiativeRecordId);
-		if (!current) {
-			reject('initiativeRecordId does not identify an existing Initiative.');
-		}
-		if (input.initiativeId !== undefined && !/^PRJ-\d{3}$/.test(input.initiativeId)) {
-			reject('initiativeId must match PRJ-###.');
-		}
-		if (input.initiativeId !== undefined && input.initiativeId !== current.initiativeId) {
-			reject('Existing Initiative IDs cannot be changed after creation.');
-		}
-		const classification = normalizeInitiativeClassification({ ...current, ...input });
-		const { initiativeRecordId, ...initiativeData } = input;
-		return context.getDataClient().Initiative.update(
-			{ id: initiativeRecordId },
-			{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: caller.principalId },
-		);
-	},
+	updateInitiative,
+	[],
+);
+
+export const changeInitiativeStatus = async (
+	input: InitiativeStatusChangeInput,
+	context: RayfinContext<IdentifierDataSchema>,
+): Promise<InitiativeStatusChangeResult> => {
+	const caller = authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
+	if (!initiativeStatuses.includes(input.newStatus)) {
+		reject('newStatus must be a valid Initiative status.');
+	}
+	const current = await context.getDataClient().Initiative.findById(input.initiativeRecordId);
+	if (!current) {
+		reject('initiativeRecordId does not identify an existing Initiative.');
+	}
+	if (current.status === input.newStatus) {
+		return { valid: true, noOp: true, initiative: current };
+	}
+	if (!caller.displayName || !caller.upn) {
+		reject('The authenticated token must contain trusted display name and UPN claims for StatusHistory.');
+	}
+	const changedAt = new Date();
+	const initiative = await context.getDataClient().Initiative.update(
+		{ id: current.id },
+		{ status: input.newStatus, updatedAt: changedAt, updatedBy: caller.principalId },
+	);
+	const statusHistory = await context.getDataClient().StatusHistory.create({
+		initiative_id: current.id,
+		oldStatus: current.status,
+		newStatus: input.newStatus,
+		changedAt,
+		changedByObjectId: caller.principalId,
+		changedByDisplayName: caller.displayName,
+		changedByUPN: caller.upn,
+		reason: input.reason,
+		notes: input.notes,
+	});
+	return { valid: true, noOp: false, initiative, statusHistory };
+};
+
+udf.func(
+	'changeInitiativeStatus',
+	changeInitiativeStatus,
 	[],
 );
 
