@@ -44,26 +44,27 @@ same lifecycle concept.
 StatusHistory
   id: UUID
   initiative_id: UUID -> Initiative
-  previousStatus: Backlog | Active | On-hold | Cancelled | Completed
+  oldStatus: Backlog | Active | On-hold | Cancelled | Completed
   newStatus: Backlog | Active | On-hold | Cancelled | Completed
   changedAt: datetime
   changedByObjectId: string
   changedByDisplayName: string
   changedByUPN: string
   reason: string, optional
+  notes: string, optional
 ```
 
 Field rules:
 
 - `id` is server-generated and immutable.
 - `initiative_id` is the Initiative UUID, not the human-readable initiative ID.
-- `previousStatus` is the committed status immediately before the change.
+- `oldStatus` is the committed status immediately before the change.
 - `newStatus` is the committed status after the change.
-- `previousStatus` and `newStatus` must differ.
+- `oldStatus` and `newStatus` must differ.
 - `changedAt` is server-generated.
 - `changedByObjectId` is the authoritative actor identity.
 - Display name and UPN are immutable snapshots for readable reporting only.
-- `reason` is optional and must not be used as an authorization input.
+- `reason` and `notes` are optional and must not be used as authorization inputs.
 
 The entity should be append-only through normal application workflows. Clients
 may read it according to the approved authorization policy but must not update
@@ -159,6 +160,45 @@ update or delete permissions on StatusHistory.
 The application authorization decision remains in Rayfin. Database permissions
 protect the persistence boundary but do not replace role and ownership checks.
 
+## Retention
+
+StatusHistory is an operational audit record and should be retained for at
+least as long as the related Initiative and any reporting or assurance
+obligations require. The MVP should use a documented retention period approved
+by the P&C data owner and privacy/security reviewers; this design does not
+invent a period that has not been agreed.
+
+During the retention period:
+
+- rows are append-only and cannot be edited or deleted by application roles;
+- actor snapshots remain unchanged even if the user's profile changes;
+- retention jobs, if required, run as controlled administrative operations;
+- deletion or anonymisation must be logged and must preserve the approved
+  audit evidence or its disposal record; and
+- retention must be reviewed against Entra identity, privacy, and records
+  management requirements.
+
+## Migration Implications
+
+StatusHistory is a new audit stream and does not replace MonthlyUpdate data,
+StageHistory, or the current Initiative status. Existing Initiatives may be
+introduced with no StatusHistory row because the original status-change actor
+and timestamp are not reliably available.
+
+Migration must not manufacture transitions from:
+
+- the current Initiative status alone;
+- MonthlyUpdate records;
+- StageHistory dates or stage labels; or
+- free-text workbook comments.
+
+If a trusted source contains an actual old status, new status, timestamp, and
+actor identity, those rows may be imported through a separately approved
+migration path. Imported rows must be marked or documented as migrated while
+remaining immutable after import. Existing MonthlyUpdateHistory data is not
+converted into StatusHistory; it was a superseded design and represents a
+different business event.
+
 ## Reporting Contract
 
 StatusHistory supports a status transition timeline:
@@ -166,7 +206,7 @@ StatusHistory supports a status transition timeline:
 | Field | Reporting use |
 | --- | --- |
 | `initiative_id` | Join to Initiative |
-| `previousStatus` | Status before the transition |
+| `oldStatus` | Status before the transition |
 | `newStatus` | Status after the transition |
 | `changedAt` | Transition time |
 | `changedByObjectId` | Stable actor identity |
@@ -178,6 +218,32 @@ Current Initiative reporting must use `Initiative.status`. StatusHistory must
 not be used as the current-state source unless a report explicitly selects the
 latest committed transition and documents that the initial status may have no
 history row.
+
+Recommended reporting views:
+
+- current portfolio status: `Initiative.status` and `Initiative.updatedAt`;
+- transition timeline: StatusHistory ordered by `changedAt`, then `id`;
+- status counts by period: transitions grouped by `newStatus` and reporting
+  period, with reversals counted as separate transitions; and
+- time-in-status: derived from each transition's `changedAt`, with the current
+  interval ending at the report time.
+
+Reports must not count StatusHistory rows as Initiatives or combine transition
+facts with MonthlyUpdate facts without an explicit grain definition.
+
+## Risks
+
+- Without an atomic write boundary, the current status and its audit trail can
+  disagree.
+- Concurrent requests can create an incorrect transition sequence or silently
+  overwrite a newer status.
+- Historical actor snapshots may contain personal data and require approved
+  retention and access controls.
+- Existing data may lack enough evidence to reconstruct prior transitions.
+- A status transition is not the same business event as a lifecycle-stage
+  transition or a MonthlyUpdate save; combining them would distort reporting.
+- Optional free-text reason and notes can contain sensitive information and
+  should be subject to normal input, access, and retention controls.
 
 ## Required Tests
 
@@ -231,3 +297,20 @@ StatusHistory MVP is ready for implementation approval when:
 - the required tests are available; and
 - reporting confirms that Initiative is the current-status source and
   StatusHistory is the transition-history source.
+
+## Recommended Implementation Sequence
+
+1. Confirm the status value domain and the retention/access decision with the
+  business, records, privacy, and security owners.
+2. Add the StatusHistory entity and Initiative relationship with append-only
+  application permissions.
+3. Define the server-side status-change contract, including old-status or
+  concurrency-token validation and server-generated actor fields.
+4. Implement one authorized status-change operation that performs the current
+  status update and StatusHistory insert atomically.
+5. Add no-op, authorization, concurrency, append-only permission, failure, and
+  retry/idempotency tests.
+6. Add migration checks and reporting views without fabricating historical
+  transitions.
+7. Deploy behind controlled access, verify audit rows and rollback behavior,
+  then enable the normal status-edit workflow.
