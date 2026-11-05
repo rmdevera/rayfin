@@ -76,13 +76,12 @@ export type AppFunctionsSchema = {
 			benefitsChangeImpact: string;
 			commentary: string;
 			nextActions: string;
-			expectedUpdatedAt?: string;
 		};
 		output: { id: string; initiative_id: string; reportingMonth: string; overallRAG: 'Green' | 'Amber' | 'Red' };
 	};
 	authorizeMvpAction: {
 		input: {
-			resource: 'Initiative' | 'ExternalInitiative' | 'StageHistory' | 'Dependency' | 'MonthlyUpdate' | 'MonthlyUpdateHistory';
+			resource: 'Initiative' | 'ExternalInitiative' | 'StageHistory' | 'Dependency' | 'MonthlyUpdate';
 			action: 'Create' | 'Read' | 'Update' | 'Archive' | 'Delete';
 			/** Initiative Rayfin record UUID; PRJ-### is a business identifier only. */
 			initiative_id?: string;

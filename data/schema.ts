@@ -7,7 +7,6 @@ import type {
 	InitiativeOutcome,
 	Milestone,
 	MonthlyUpdate,
-	MonthlyUpdateHistory,
 	Person,
 	StageHistory,
 } from './entities.js';
@@ -19,7 +18,6 @@ export type PncPortfolioSchema = {
 	Dependency: Dependency;
 	Milestone: Milestone;
 	MonthlyUpdate: MonthlyUpdate;
-	MonthlyUpdateHistory: MonthlyUpdateHistory;
 	InitiativeAlignment: InitiativeAlignment;
 	InitiativeOutcome: InitiativeOutcome;
 	Person: Person;

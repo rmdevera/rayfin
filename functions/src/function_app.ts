@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
 	UserDataFunctionInvalidInputError,
 	UserDataFunctions,
@@ -73,32 +72,12 @@ type MonthlyUpdateRecord = IdentifierRecord & {
 	createdBy: string;
 	updatedBy: string;
 };
-type MonthlyUpdateHistoryRecord = {
-	historyId: string;
-	monthlyUpdate_id: string;
-	initiative_id: string;
-	reportingMonth: string;
-	versionNumber: number;
-	deliveryConfidence: 'Green' | 'Amber' | 'Red';
-	resourcingCapacity: 'Green' | 'Amber' | 'Red';
-	dependenciesDecisions: 'Green' | 'Amber' | 'Red';
-	benefitsChangeImpact: 'Green' | 'Amber' | 'Red';
-	overallRAG: 'Green' | 'Amber' | 'Red';
-	commentary: string;
-	nextActions: string;
-	changedAt: Date;
-	changedByObjectId: string;
-	changedByDisplayName: string;
-	changedByUPN: string;
-};
-
 type IdentifierDataSchema = {
 	Initiative: InitiativeRecord;
 	ExternalInitiative: ExternalInitiativeRecord;
 	Dependency: DependencyRecord;
 	StageHistory: StageHistoryRecord;
 	MonthlyUpdate: MonthlyUpdateRecord;
-	MonthlyUpdateHistory: MonthlyUpdateHistoryRecord;
 };
 
 type IdentifierResult = { valid: true };
@@ -174,8 +153,7 @@ type AuthorizationResource =
 	| 'ExternalInitiative'
 	| 'StageHistory'
 	| 'Dependency'
-	| 'MonthlyUpdate'
-	| 'MonthlyUpdateHistory';
+	| 'MonthlyUpdate';
 type AuthorizationAction = 'Create' | 'Read' | 'Update' | 'Archive' | 'Delete';
 
 type MvpAuthorizationInput = {
@@ -221,7 +199,6 @@ type MonthlyUpdateFields = Pick<MonthlyUpdateRecord,
 	| 'dependenciesDecisions' | 'benefitsChangeImpact' | 'commentary' | 'nextActions'>;
 type MonthlyUpdateUpsertInput = Omit<MonthlyUpdateFields, 'reportingMonth'> & {
 	reportingMonth: string;
-	expectedUpdatedAt?: string;
 };
 
 type EntraAuthorizationConfiguration = {
@@ -562,11 +539,11 @@ function isActionAllowed(
 	input: MvpAuthorizationInput,
 ): boolean {
 	if (roles.has('Portfolio Administrator')) {
-		return input.resource !== 'MonthlyUpdateHistory';
+		return true;
 	}
 
 	if (input.action === 'Read') {
-		return input.resource !== 'MonthlyUpdateHistory';
+		return true;
 	}
 
 	if (roles.has('Initiative Owner') && input.resource === 'Initiative' && input.action === 'Create') {
@@ -847,50 +824,8 @@ udf.func(
 			normalizeLookupValue(input.benefitsChangeImpact, 'benefitsChangeImpact', ragValues),
 		] as ('Green' | 'Amber' | 'Red')[];
 		const timestamp = new Date();
-		const { expectedUpdatedAt: submittedUpdatedAt, ...monthlyUpdateInput } = input;
-		if (existing[0]) {
-			if (!caller.displayName || !caller.upn) {
-				reject('The authenticated token must contain trusted display name and UPN claims for MonthlyUpdate history.');
-			}
-			if (!submittedUpdatedAt) {
-				reject('expectedUpdatedAt is required when updating an existing MonthlyUpdate.');
-			}
-			const submittedTimestamp = new Date(submittedUpdatedAt);
-			if (Number.isNaN(submittedTimestamp.getTime()) || submittedTimestamp.getTime() !== new Date(existing[0].updatedAt).getTime()) {
-				const currentHistory = await context.getDataClient().MonthlyUpdateHistory.where({
-					initiative_id: { eq: existing[0].initiative_id },
-					reportingMonth: { eq: existing[0].reportingMonth },
-				}).first(1000).execute();
-				const currentVersion = currentHistory.reduce((highest, record) => Math.max(highest, record.versionNumber), 0);
-				reject(`This Monthly Update has been modified by another user.\n\nCurrent Version: ${currentVersion}\nLast Updated: ${new Date(existing[0].updatedAt).toISOString()}\nUpdated By: ${caller.displayName}\n\nPlease reload before saving.`);
-			}
-
-			const history = await context.getDataClient().MonthlyUpdateHistory.where({
-				initiative_id: { eq: existing[0].initiative_id },
-				reportingMonth: { eq: existing[0].reportingMonth },
-			}).first(1000).execute();
-			const nextVersion = history.reduce((highest, record) => Math.max(highest, record.versionNumber), 0) + 1;
-			await context.getDataClient().MonthlyUpdateHistory.create({
-				historyId: randomUUID(),
-				monthlyUpdate_id: existing[0].id,
-				initiative_id: existing[0].initiative_id,
-				reportingMonth: existing[0].reportingMonth,
-				versionNumber: nextVersion,
-				deliveryConfidence: existing[0].deliveryConfidence,
-				resourcingCapacity: existing[0].resourcingCapacity,
-				dependenciesDecisions: existing[0].dependenciesDecisions,
-				benefitsChangeImpact: existing[0].benefitsChangeImpact,
-				overallRAG: existing[0].overallRAG,
-				commentary: existing[0].commentary,
-				nextActions: existing[0].nextActions,
-				changedAt: timestamp,
-				changedByObjectId: caller.principalId,
-				changedByDisplayName: caller.displayName,
-				changedByUPN: caller.upn,
-			});
-		}
 		const data = {
-			...monthlyUpdateInput,
+			...input,
 			reportingMonth,
 			overallRAG: calculateOverallRAG(componentRAG),
 			...auditFields(caller.principalId, timestamp),
