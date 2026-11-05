@@ -46,6 +46,7 @@ export class Initiative implements AuditFields {
   @text({ max: 200 }) createdBy!: string;
   @text({ max: 200 }) updatedBy!: string;
   @many(() => MonthlyUpdate) monthlyUpdates?: MonthlyUpdate[];
+  @many(() => StatusHistory) statusHistory?: StatusHistory[];
   @many(() => StageHistory) stageHistory?: StageHistory[];
   @many(() => Milestone) milestones?: Milestone[];
   @many(() => Dependency) dependencies?: Dependency[];
@@ -68,6 +69,22 @@ export class StageHistory implements AuditFields {
   @date() updatedAt!: Date;
   @text({ max: 200 }) createdBy!: string;
   @text({ max: 200 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('read')
+export class StatusHistory {
+  @uuid() id!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed') oldStatus!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed') newStatus!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+  @date() changedAt!: Date;
+  @text({ max: 200 }) changedByObjectId!: string;
+  @text({ max: 200 }) changedByDisplayName!: string;
+  @text({ max: 320 }) changedByUPN!: string;
+  @text({ max: 2000, optional: true }) reason?: string;
+  @text({ max: 4000, optional: true }) notes?: string;
 }
 
 @entity()

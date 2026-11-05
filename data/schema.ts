@@ -9,11 +9,13 @@ import type {
 	MonthlyUpdate,
 	Person,
 	StageHistory,
+	StatusHistory,
 } from './entities.js';
 
 export type PncPortfolioSchema = {
 	Initiative: Initiative;
 	StageHistory: StageHistory;
+	StatusHistory: StatusHistory;
 	ExternalInitiative: ExternalInitiative;
 	Dependency: Dependency;
 	Milestone: Milestone;
