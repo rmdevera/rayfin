@@ -20,7 +20,7 @@ type AuditFields = {
 };
 
 @entity()
-@authenticated('*')
+@authenticated('read')
 export class Initiative implements AuditFields {
   @uuid() id!: string;
   @text({ max: 20, unique: true }) initiativeId!: string;
