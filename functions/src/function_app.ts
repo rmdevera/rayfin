@@ -755,7 +755,10 @@ export const updateInitiative = async (
 
 udf.func(
 	'updateInitiative',
-	updateInitiative,
+	async (
+		input: InitiativeUpdateInput,
+		context: RayfinContext<IdentifierDataSchema>,
+	): Promise<InitiativeRecord> => updateInitiative(input, context),
 	[],
 );
 
@@ -798,7 +801,10 @@ export const changeInitiativeStatus = async (
 
 udf.func(
 	'changeInitiativeStatus',
-	changeInitiativeStatus,
+	async (
+		input: InitiativeStatusChangeInput,
+		context: RayfinContext<IdentifierDataSchema>,
+	): Promise<InitiativeStatusChangeResult> => changeInitiativeStatus(input, context),
 	[],
 );
 
