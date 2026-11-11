@@ -213,6 +213,37 @@ export class Person implements AuditFields {
 
 @entity()
 @authenticated('read')
+export class UserRole implements AuditFields {
+  @uuid() id!: string;
+  @text({ max: 320 }) email!: string;
+  @set('Portfolio Administrator', 'Initiative Owner', 'Viewer') role!: 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer';
+  @boolean() active!: boolean;
+  @text({ max: 200, optional: true }) principalId?: string;
+  @text({ max: 200, optional: true }) displayName?: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 320 }) createdBy!: string;
+  @text({ max: 320 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('read')
+export class InitiativeAssignment implements AuditFields {
+  @uuid() id!: string;
+  @uuid() initiative_id!: string;
+  @one(() => Initiative) initiative!: Initiative;
+  @text({ max: 320 }) email!: string;
+  @boolean() active!: boolean;
+  @set('Owner') assignmentRole!: 'Owner';
+  @text({ max: 200, optional: true }) principalId?: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 320 }) createdBy!: string;
+  @text({ max: 320 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('read')
 export class DateDimension {
   @uuid() id!: string;
   @date() date!: Date;

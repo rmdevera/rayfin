@@ -90,6 +90,27 @@ type IdentifierDataSchema = {
 	StageHistory: StageHistoryRecord;
 	MonthlyUpdate: MonthlyUpdateRecord;
 	StatusHistory: StatusHistoryRecord;
+	UserRole: UserRoleRecord;
+	InitiativeAssignment: InitiativeAssignmentRecord;
+};
+
+type UserRoleRecord = IdentifierRecord & {
+	email: string;
+	role: AuthorizationRole;
+	active: boolean;
+	principalId?: string;
+	displayName?: string;
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
+};
+type InitiativeAssignmentRecord = IdentifierRecord & {
+	initiative_id: string;
+	email: string;
+	active: boolean;
+	assignmentRole: 'Owner';
+	principalId?: string;
 };
 
 type IdentifierResult = { valid: true };
@@ -225,10 +246,9 @@ type MonthlyUpdateUpsertInput = Omit<MonthlyUpdateFields, 'reportingMonth'> & {
 	reportingMonth: string;
 };
 
-type EntraAuthorizationConfiguration = {
+type AuthorizationConfiguration = {
 	issuer: string;
 	audience: string;
-	groupObjectIds: Readonly<Record<keyof typeof mvpGroupNames, readonly string[]>>;
 };
 
 const dependencyTypes = [
@@ -287,14 +307,6 @@ const peopleOutcomes = [
 	'Decrease in Staff Inappropriate Behavior',
 ] as const;
 const ragValues = ['Green', 'Amber', 'Red'] as const;
-const mvpGroupNames = {
-	users: 'SG-PC-Rayfin-Users',
-	portfolioAdministrators: 'SG-PC-Rayfin-Portfolio-Administrators',
-	initiativeOwners: 'SG-PC-Rayfin-Initiative-Owners',
-	viewers: 'SG-PC-Rayfin-Viewers',
-} as const;
-const entraObjectIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 const udf = new UserDataFunctions();
 
 function reject(message: string): never {
@@ -395,33 +407,34 @@ function getOptionalFirstStringClaim(claims: Record<string, unknown>, claimNames
 	return undefined;
 }
 
-function getGroupClaims(claims: Record<string, unknown>): string[] {
-	const claimNames = claims._claim_names;
-	const hasGroupOverage = claims.hasgroups === true
-		|| (typeof claimNames === 'object'
-			&& claimNames !== null
-			&& !Array.isArray(claimNames)
-			&& (claimNames as Record<string, unknown>).groups !== undefined);
-	if (hasGroupOverage) {
-		reject('The authenticated token uses Entra group overage claims; group resolution is not configured.');
+function getAuthenticatedEmail(claims: Record<string, unknown>): string {
+	const directEmail = typeof claims.email === 'string' ? claims.email : undefined;
+	if (directEmail?.trim()) {
+		const email = directEmail.trim().toLocaleLowerCase();
+		if (email !== 'unknown') return email;
 	}
 
-	const groups = claims.groups;
-	if (!Array.isArray(groups) || groups.length === 0 || groups.some(
-		(group) => typeof group !== 'string' || !entraObjectIdPattern.test(group),
-	)) {
-		reject('The authenticated token is missing supported Entra group claims.');
+	const attributes = claims.xms_attr;
+	if (attributes && typeof attributes === 'object' && !Array.isArray(attributes)) {
+		for (const value of Object.values(attributes as Record<string, unknown>)) {
+			if (value && typeof value === 'object' && !Array.isArray(value)) {
+				const managedEmail = (value as Record<string, unknown>).rfn_email;
+				if (typeof managedEmail === 'string' && managedEmail.trim()) {
+					const email = managedEmail.trim().toLocaleLowerCase();
+					if (email !== 'unknown') return email;
+				}
+			}
+		}
 	}
 
-	return groups as string[];
+	reject('The authenticated token is missing a trusted email claim.');
 }
 
-function getConfiguredAuthorization(): EntraAuthorizationConfiguration {
+function getConfiguredAuthorization(): AuthorizationConfiguration {
 	const issuer = process.env.RAYFIN_ENTRA_ISSUER?.trim();
 	const audience = process.env.RAYFIN_ENTRA_AUDIENCE?.trim();
-	const configuredGroups = process.env.RAYFIN_ENTRA_GROUP_CLAIM_VALUES;
-	if (!issuer || !audience || !configuredGroups) {
-		reject('Entra authorization configuration is incomplete. RAYFIN_ENTRA_ISSUER, RAYFIN_ENTRA_AUDIENCE, and RAYFIN_ENTRA_GROUP_CLAIM_VALUES are required.');
+	if (!issuer || !audience) {
+		reject('Authorization configuration is incomplete. RAYFIN_ENTRA_ISSUER and RAYFIN_ENTRA_AUDIENCE are required.');
 	}
 
 	try {
@@ -433,41 +446,14 @@ function getConfiguredAuthorization(): EntraAuthorizationConfiguration {
 		reject('RAYFIN_ENTRA_ISSUER must be a valid HTTPS URL.');
 	}
 
-	try {
-		const parsed: unknown = JSON.parse(configuredGroups);
-		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-			reject('RAYFIN_ENTRA_GROUP_CLAIM_VALUES must be a JSON object.');
-		}
-
-		const values = parsed as Record<string, unknown>;
-		const result = {} as Record<keyof typeof mvpGroupNames, readonly string[]>;
-		for (const groupName of Object.keys(mvpGroupNames) as Array<keyof typeof mvpGroupNames>) {
-			const configuredGroupName = mvpGroupNames[groupName];
-			const claimValues = values[configuredGroupName];
-			if (!Array.isArray(claimValues) || claimValues.length === 0 || claimValues.some(
-				(value) => typeof value !== 'string' || !entraObjectIdPattern.test(value),
-			)) {
-				reject(`RAYFIN_ENTRA_GROUP_CLAIM_VALUES must define ${configuredGroupName} as a non-empty array of Entra object IDs.`);
-			}
-
-			result[groupName] = claimValues as string[];
-		}
-
-		return { issuer, audience, groupObjectIds: result };
-	} catch (error) {
-		if (error instanceof UserDataFunctionInvalidInputError) {
-			throw error;
-		}
-
-		reject('RAYFIN_ENTRA_GROUP_CLAIM_VALUES is not valid JSON.');
-	}
+	return { issuer, audience };
 }
 
-function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): {
-	principalId: string;
+function validateAuthenticatedToken(context: RayfinContext<IdentifierDataSchema>): {
+	email: string;
+	principalId?: string;
 	displayName?: string;
-	upn?: string;
-	roles: Set<AuthorizationRole>;
+	upn: string;
 } {
 	const claims = decodeJwtPayload(context.accessToken);
 	const authorization = getConfiguredAuthorization();
@@ -489,81 +475,95 @@ function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): {
 		reject('The authenticated token is expired or has no valid expiration.');
 	}
 
-	const principalId = getStringClaim(claims, 'sub');
-	const displayName = getOptionalFirstStringClaim(claims, ['name', 'preferred_username', 'upn']);
-	const upn = getOptionalFirstStringClaim(claims, ['preferred_username', 'upn']);
-	const groups = getGroupClaims(claims);
-	const hasGroup = (groupName: keyof typeof mvpGroupNames): boolean => authorization.groupObjectIds[groupName].some(
-		(claimValue) => groups.includes(claimValue),
-	);
+	const email = getAuthenticatedEmail(claims);
+	return {
+		email,
+		principalId: getOptionalFirstStringClaim(claims, ['sub']),
+		displayName: getOptionalFirstStringClaim(claims, ['name', 'preferred_username', 'upn']),
+		upn: getOptionalFirstStringClaim(claims, ['preferred_username', 'upn']) ?? email,
+	};
+}
 
-	if (!hasGroup('users')) {
-		reject('Access requires membership in SG-PC-Rayfin-Users.');
-	}
+async function getCallerAuthorization(context: RayfinContext<IdentifierDataSchema>): Promise<{
+	email: string;
+	principalId?: string;
+	displayName?: string;
+	upn?: string;
+	roles: Set<AuthorizationRole>;
+	}> {
+	const identity = validateAuthenticatedToken(context);
+	const { email, principalId, displayName, upn } = identity;
+	const data = context.getDataClient();
+	const roleRows = await data.UserRole.where({ email: { eq: email }, active: { eq: true } }).execute();
 
 	const roles = new Set<AuthorizationRole>();
-	if (hasGroup('portfolioAdministrators')) {
-		roles.add('Portfolio Administrator');
-	}
-	if (hasGroup('initiativeOwners')) {
-		roles.add('Initiative Owner');
-	}
-	if (hasGroup('viewers')) {
-		roles.add('Viewer');
+	for (const row of roleRows) {
+		if (row.active && (row.role === 'Portfolio Administrator' || row.role === 'Initiative Owner' || row.role === 'Viewer')) {
+			roles.add(row.role);
+		}
 	}
 
 	if (roles.size === 0) {
-		reject('Access requires an approved P&C Rayfin role group.');
+		reject('No active application role is assigned to the authenticated email.');
 	}
 
-	return { principalId, displayName, upn, roles };
+return { email, principalId, displayName, upn, roles };
 }
 
-function getConfiguredOwnershipMappings(): Readonly<Record<string, readonly string[]>> {
-	const configured = process.env.RAYFIN_INITIATIVE_OWNERSHIP_MAP;
-	if (!configured) {
-		return {};
+const bootstrapAdministratorEmail = 'raymond.devera@corrections.govt.nz';
+
+export const bootstrapAdministrator = async (
+	_contextInput: Record<string, never>,
+	context: RayfinContext<IdentifierDataSchema>,
+): Promise<{ valid: true; userRole: UserRoleRecord }> => {
+	const identity = validateAuthenticatedToken(context);
+	if (identity.email !== bootstrapAdministratorEmail) {
+		reject('Bootstrap is restricted to the approved administrator email.');
 	}
 
-	try {
-		const parsed: unknown = JSON.parse(configured);
-		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-			reject('RAYFIN_INITIATIVE_OWNERSHIP_MAP must be a JSON object.');
-		}
-
-		const result: Record<string, readonly string[]> = {};
-		for (const [initiativeId, ownerIds] of Object.entries(parsed as Record<string, unknown>)) {
-			if (!Array.isArray(ownerIds) || ownerIds.some((ownerId) => typeof ownerId !== 'string')) {
-				reject(`RAYFIN_INITIATIVE_OWNERSHIP_MAP must define ${initiativeId} as a string array.`);
-			}
-
-			result[initiativeId] = ownerIds as string[];
-		}
-
-		return result;
-	} catch (error) {
-		if (error instanceof UserDataFunctionInvalidInputError) {
-			throw error;
-		}
-
-		reject('RAYFIN_INITIATIVE_OWNERSHIP_MAP is not valid JSON.');
+	const existingAdministrators = await context.getDataClient().UserRole
+		.where({ role: { eq: 'Portfolio Administrator' }, active: { eq: true } })
+		.first(1)
+		.execute();
+	if (existingAdministrators.length > 0) {
+		reject('Bootstrap is already complete because an active Portfolio Administrator exists.');
 	}
+
+	const timestamp = new Date();
+	const userRole = await context.getDataClient().UserRole.create({
+		email: bootstrapAdministratorEmail,
+		role: 'Portfolio Administrator',
+		active: true,
+		principalId: identity.principalId,
+		displayName: identity.displayName,
+		...auditFields(identity.principalId ?? identity.email, timestamp),
+	});
+	console.info('[bootstrapAdministrator] created first Portfolio Administrator', {
+		email: bootstrapAdministratorEmail,
+		principalId: identity.principalId ?? null,
+	});
+	return { valid: true, userRole };
+};
+
+async function isOwnedInitiative(
+	context: RayfinContext<IdentifierDataSchema>,
+	email: string,
+	initiativeId: string | undefined,
+): Promise<boolean> {
+	if (!initiativeId) return false;
+	const assignments = await context.getDataClient().InitiativeAssignment
+		.where({ initiative_id: { eq: initiativeId }, email: { eq: email }, active: { eq: true }, assignmentRole: { eq: 'Owner' } })
+		.first(1)
+		.execute();
+	return assignments.length > 0;
 }
 
-function isOwnedInitiative(principalId: string, initiativeId: string | undefined): boolean {
-	if (!initiativeId) {
-		return false;
-	}
-
-	return getConfiguredOwnershipMappings()[initiativeId]?.includes(principalId) ?? false;
-}
-
-function isActionAllowed(
-	roles: Set<AuthorizationRole>,
-	principalId: string,
+async function isActionAllowed(
+	context: RayfinContext<IdentifierDataSchema>,
+	caller: { email: string; roles: Set<AuthorizationRole> },
 	input: MvpAuthorizationInput,
-): boolean {
-	if (roles.has('Portfolio Administrator')) {
+): Promise<boolean> {
+	if (caller.roles.has('Portfolio Administrator')) {
 		return true;
 	}
 
@@ -571,11 +571,11 @@ function isActionAllowed(
 		return true;
 	}
 
-	if (roles.has('Initiative Owner') && input.resource === 'Initiative' && input.action === 'Create') {
+	if (caller.roles.has('Initiative Owner') && input.resource === 'Initiative' && input.action === 'Create') {
 		return true;
 	}
 
-	if (!roles.has('Initiative Owner') || !isOwnedInitiative(principalId, input.initiative_id)) {
+	if (!caller.roles.has('Initiative Owner') || !await isOwnedInitiative(context, caller.email, input.initiative_id)) {
 		return false;
 	}
 
@@ -593,33 +593,34 @@ function isActionAllowed(
 }
 
 type AuthorizedWrite = {
-	principalId: string;
+	email: string;
+	principalId?: string;
 	displayName?: string;
 	upn?: string;
 	roles: Set<AuthorizationRole>;
 };
 
-function authorizeWrite(
+async function authorizeWrite(
 	context: RayfinContext<IdentifierDataSchema>,
 	resource: AuthorizationResource,
 	action: AuthorizationAction,
 	initiative_id?: string,
-): AuthorizedWrite {
-	const caller = getCallerAuthorization(context);
-	if (!isActionAllowed(caller.roles, caller.principalId, { resource, action, initiative_id })) {
+): Promise<AuthorizedWrite> {
+	const caller = await getCallerAuthorization(context);
+	if (!await isActionAllowed(context, caller, { resource, action, initiative_id })) {
 		reject(`${action} is not permitted for ${resource}.`);
 	}
 
 	return caller;
 }
 
-function auditFields(principalId: string, timestamp: Date): {
+function auditFields(actor: string, timestamp: Date): {
 	createdAt: Date;
 	updatedAt: Date;
 	createdBy: string;
 	updatedBy: string;
 } {
-	return { createdAt: timestamp, updatedAt: timestamp, createdBy: principalId, updatedBy: principalId };
+	return { createdAt: timestamp, updatedAt: timestamp, createdBy: actor, updatedBy: actor };
 }
 
 function parseOptionalDate(value: string | undefined, fieldName: string): Date | undefined {
@@ -710,9 +711,16 @@ function validateStageHistoryInput(input: StageHistoryValidationInput): {
 }
 
 udf.func(
+	'bootstrapAdministrator',
+	async (_input: Record<string, never>, context: RayfinContext<IdentifierDataSchema>): Promise<{ valid: true; userRole: UserRoleRecord }> =>
+		bootstrapAdministrator(_input, context),
+	[],
+);
+
+udf.func(
 	'createInitiative',
 	async (input: InitiativeCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeRecord> => {
-		const caller = authorizeWrite(context, 'Initiative', 'Create');
+		const caller = await authorizeWrite(context, 'Initiative', 'Create');
 		if (!/^PRJ-\d{3}$/.test(input.initiativeId)) {
 			reject('initiativeId must match PRJ-###.');
 		}
@@ -721,7 +729,7 @@ udf.func(
 		return context.getDataClient().Initiative.create({
 			...input,
 			...classification,
-			...auditFields(caller.principalId, timestamp),
+			...auditFields(caller.principalId ?? caller.email, timestamp),
 		});
 	},
 	[],
@@ -731,7 +739,7 @@ export const updateInitiative = async (
 	input: InitiativeUpdateInput,
 	context: RayfinContext<IdentifierDataSchema>,
 ): Promise<InitiativeRecord> => {
-	const caller = authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
+	const caller = await authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
 	const current = await context.getDataClient().Initiative.findById(input.initiativeRecordId);
 	if (!current) {
 		reject('initiativeRecordId does not identify an existing Initiative.');
@@ -749,7 +757,7 @@ export const updateInitiative = async (
 	const { initiativeRecordId, ...initiativeData } = input;
 	return context.getDataClient().Initiative.update(
 		{ id: initiativeRecordId },
-		{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: caller.principalId },
+		{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: caller.principalId ?? caller.email },
 	);
 };
 
@@ -766,7 +774,7 @@ export const changeInitiativeStatus = async (
 	input: InitiativeStatusChangeInput,
 	context: RayfinContext<IdentifierDataSchema>,
 ): Promise<InitiativeStatusChangeResult> => {
-	const caller = authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
+	const caller = await authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
 	if (!initiativeStatuses.includes(input.newStatus)) {
 		reject('newStatus must be a valid Initiative status.');
 	}
@@ -777,22 +785,19 @@ export const changeInitiativeStatus = async (
 	if (current.status === input.newStatus) {
 		return { valid: true, noOp: true, initiative: current };
 	}
-	if (!caller.displayName || !caller.upn) {
-		reject('The authenticated token must contain trusted display name and UPN claims for StatusHistory.');
-	}
 	const changedAt = new Date();
 	const initiative = await context.getDataClient().Initiative.update(
 		{ id: current.id },
-		{ status: input.newStatus, updatedAt: changedAt, updatedBy: caller.principalId },
+		{ status: input.newStatus, updatedAt: changedAt, updatedBy: caller.principalId ?? caller.email },
 	);
 	const statusHistory = await context.getDataClient().StatusHistory.create({
 		initiative_id: current.id,
 		oldStatus: current.status,
 		newStatus: input.newStatus,
 		changedAt,
-		changedByObjectId: caller.principalId,
-		changedByDisplayName: caller.displayName,
-		changedByUPN: caller.upn,
+		changedByObjectId: caller.principalId ?? caller.email,
+		changedByDisplayName: caller.displayName ?? caller.email,
+		changedByUPN: caller.upn ?? caller.email,
 		reason: input.reason,
 		notes: input.notes,
 	});
@@ -811,9 +816,9 @@ udf.func(
 udf.func(
 	'createDependency',
 	async (input: DependencyCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<DependencyRecord> => {
-		const caller = authorizeWrite(context, 'Dependency', 'Create', input.initiative_id);
+		const caller = await authorizeWrite(context, 'Dependency', 'Create', input.initiative_id);
 		await validateDependencyInput(input, context);
-		return context.getDataClient().Dependency.create({ ...input, ...auditFields(caller.principalId, new Date()) });
+		return context.getDataClient().Dependency.create({ ...input, ...auditFields(caller.principalId ?? caller.email, new Date()) });
 	},
 	[],
 );
@@ -825,7 +830,7 @@ udf.func(
 		if (!current) {
 			reject('dependencyRecordId does not identify an existing Dependency.');
 		}
-		const caller = authorizeWrite(context, 'Dependency', 'Update', current.initiative_id);
+		const caller = await authorizeWrite(context, 'Dependency', 'Update', current.initiative_id);
 		if (input.initiative_id !== current.initiative_id) {
 			reject('initiative_id cannot be changed for an existing Dependency.');
 		}
@@ -836,7 +841,7 @@ udf.func(
 		const { dependencyRecordId, ...dependencyData } = input;
 		return context.getDataClient().Dependency.update(
 			{ id: dependencyRecordId },
-			{ ...dependencyData, updatedAt: new Date(), updatedBy: caller.principalId },
+			{ ...dependencyData, updatedAt: new Date(), updatedBy: caller.principalId ?? caller.email },
 		);
 	},
 	[],
@@ -845,13 +850,13 @@ udf.func(
 udf.func(
 	'createStageHistory',
 	async (input: StageHistoryCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<StageHistoryRecord> => {
-		const caller = authorizeWrite(context, 'StageHistory', 'Create', input.initiative_id);
+		const caller = await authorizeWrite(context, 'StageHistory', 'Create', input.initiative_id);
 		const dates = validateStageHistoryInput(input);
 		if (!await context.getDataClient().Initiative.findById(input.initiative_id)) {
 			reject('initiative_id must identify an existing Initiative.');
 		}
 		const { startDate: _startDate, endDate: _endDate, actualDate: _actualDate, ...stageData } = input;
-		return context.getDataClient().StageHistory.create({ ...stageData, ...dates, ...auditFields(caller.principalId, new Date()) });
+		return context.getDataClient().StageHistory.create({ ...stageData, ...dates, ...auditFields(caller.principalId ?? caller.email, new Date()) });
 	},
 	[],
 );
@@ -863,7 +868,7 @@ udf.func(
 		if (!current) {
 			reject('stageHistoryRecordId does not identify an existing StageHistory record.');
 		}
-		const caller = authorizeWrite(context, 'StageHistory', 'Update', current.initiative_id);
+		const caller = await authorizeWrite(context, 'StageHistory', 'Update', current.initiative_id);
 		if (input.initiative_id !== current.initiative_id) {
 			reject('initiative_id cannot be changed for an existing StageHistory record.');
 		}
@@ -880,7 +885,7 @@ udf.func(
 		} = input;
 		return context.getDataClient().StageHistory.update(
 			{ id: stageHistoryRecordId },
-			{ ...stageData, ...dates, updatedAt: new Date(), updatedBy: caller.principalId },
+			{ ...stageData, ...dates, updatedAt: new Date(), updatedBy: caller.principalId ?? caller.email },
 		);
 	},
 	[],
@@ -889,7 +894,7 @@ udf.func(
 udf.func(
 	'upsertMonthlyUpdate',
 	async (input: MonthlyUpdateUpsertInput, context: RayfinContext<IdentifierDataSchema>): Promise<MonthlyUpdateRecord> => {
-		const createCaller = authorizeWrite(context, 'MonthlyUpdate', 'Create', input.initiative_id);
+		const createCaller = await authorizeWrite(context, 'MonthlyUpdate', 'Create', input.initiative_id);
 		const reportingMonth = normalizeReportingMonth(input.reportingMonth);
 		const existing = await context.getDataClient().MonthlyUpdate.where({
 			initiative_id: { eq: input.initiative_id },
@@ -897,7 +902,7 @@ udf.func(
 		}).first(1).execute();
 		const action = existing[0] ? 'Update' : 'Create';
 		const caller = action === 'Update'
-			? authorizeWrite(context, 'MonthlyUpdate', 'Update', input.initiative_id)
+			? await authorizeWrite(context, 'MonthlyUpdate', 'Update', input.initiative_id)
 			: createCaller;
 		const componentRAG = [
 			normalizeLookupValue(input.deliveryConfidence, 'deliveryConfidence', ragValues),
@@ -910,7 +915,7 @@ udf.func(
 			...input,
 			reportingMonth,
 			overallRAG: calculateOverallRAG(componentRAG),
-			...auditFields(caller.principalId, timestamp),
+			...auditFields(caller.principalId ?? caller.email, timestamp),
 		};
 		return existing[0]
 			? context.getDataClient().MonthlyUpdate.update({ id: existing[0].id }, data)
@@ -921,9 +926,9 @@ udf.func(
 
 udf.func(
 	'authorizeMvpAction',
-	(input: MvpAuthorizationInput, context: RayfinContext<IdentifierDataSchema>): MvpAuthorizationResult => {
-		const caller = getCallerAuthorization(context);
-		if (!isActionAllowed(caller.roles, caller.principalId, input)) {
+	async (input: MvpAuthorizationInput, context: RayfinContext<IdentifierDataSchema>): Promise<MvpAuthorizationResult> => {
+		const caller = await getCallerAuthorization(context);
+		if (!await isActionAllowed(context, caller, input)) {
 			reject(`${input.action} is not permitted for ${input.resource}.`);
 		}
 
@@ -933,7 +938,7 @@ udf.func(
 				? 'Initiative Owner'
 				: 'Viewer';
 
-		return { valid: true, allowed: true, role, principalId: caller.principalId };
+		return { valid: true, allowed: true, role, principalId: caller.principalId ?? caller.email };
 	},
 	[],
 );

@@ -7,36 +7,27 @@ const ownerPrincipalId = '22222222-2222-4222-8222-222222222222';
 const adminPrincipalId = '66666666-6666-4666-8666-666666666666';
 const unassignedOwnerPrincipalId = '77777777-7777-4777-8777-777777777777';
 const viewerPrincipalId = '99999999-9999-4999-8999-999999999999';
-const groupIds = {
-  users: '33333333-3333-4333-8333-333333333333',
-  administrators: '44444444-4444-4444-8444-444444444444',
-  owners: '88888888-8888-4888-8888-888888888888',
-  viewers: '55555555-5555-4555-8555-555555555555',
+const emails = {
+  owner: 'owner@example.test',
+  admin: 'admin@example.test',
+  viewer: 'viewer@example.test',
+  inactive: 'inactive@example.test',
+  missing: 'missing@example.test',
 };
 
 process.env.RAYFIN_ENTRA_ISSUER = 'https://issuer.example.test';
 process.env.RAYFIN_ENTRA_AUDIENCE = 'rayfin-test';
-process.env.RAYFIN_ENTRA_GROUP_CLAIM_VALUES = JSON.stringify({
-  'SG-PC-Rayfin-Users': [groupIds.users],
-  'SG-PC-Rayfin-Portfolio-Administrators': [groupIds.administrators],
-  'SG-PC-Rayfin-Initiative-Owners': [groupIds.owners],
-  'SG-PC-Rayfin-Viewers': [groupIds.viewers],
-});
-process.env.RAYFIN_INITIATIVE_OWNERSHIP_MAP = JSON.stringify({
-  [initiativeRecordId]: [ownerPrincipalId],
-});
+const { bootstrapAdministrator, changeInitiativeStatus, updateInitiative } = await import('../dist/src/function_app.js');
 
-const { changeInitiativeStatus, updateInitiative } = await import('../dist/src/function_app.js');
-
-function accessToken(principalId, groups) {
+function accessToken(principalId, email) {
   const payload = {
     iss: process.env.RAYFIN_ENTRA_ISSUER,
     aud: process.env.RAYFIN_ENTRA_AUDIENCE,
     exp: Math.floor(Date.now() / 1000) + 3600,
     sub: principalId,
     name: 'Test Owner',
-    preferred_username: 'owner@example.test',
-    groups,
+    preferred_username: email,
+    email,
   };
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode(payload)}.`;
@@ -68,13 +59,25 @@ function initiative(status = 'Backlog') {
   };
 }
 
-function context(current, principalId = ownerPrincipalId, groups = [groupIds.users, groupIds.owners]) {
+function context(
+  current,
+  principalId = ownerPrincipalId,
+  email = emails.owner,
+  roles = [{ email, role: 'Initiative Owner', active: true }],
+  assignments = [{ initiative_id: initiativeRecordId, email, active: true, assignmentRole: 'Owner' }],
+) {
   const calls = { update: [], create: [] };
   const updated = { ...current };
   return {
     context: {
-      accessToken: accessToken(principalId, groups),
+      accessToken: accessToken(principalId, email),
       getDataClient: () => ({
+        UserRole: {
+          where: () => ({ execute: async () => roles }),
+        },
+        InitiativeAssignment: {
+          where: () => ({ first: () => ({ execute: async () => assignments }) }),
+        },
         Initiative: {
           findById: async () => current,
           update: async (key, data) => {
@@ -95,6 +98,59 @@ function context(current, principalId = ownerPrincipalId, groups = [groupIds.use
     updated,
   };
 }
+
+function bootstrapContext(existingAdministrators = []) {
+  const created = [];
+  return {
+    context: {
+      accessToken: accessToken('fc10cf82-a7ab-4472-9225-483fef779c61', 'raymond.devera@corrections.govt.nz'),
+      getDataClient: () => ({
+        UserRole: {
+          where: () => ({
+            first: () => ({ execute: async () => existingAdministrators }),
+          }),
+          create: async (data) => {
+            const record = { id: 'bootstrap-role-1', ...data };
+            created.push(record);
+            return record;
+          },
+        },
+      }),
+    },
+    created,
+  };
+}
+
+test('bootstrapAdministrator creates the first Portfolio Administrator with audit fields', async () => {
+  const fixture = bootstrapContext();
+  const result = await bootstrapAdministrator({}, fixture.context);
+
+  assert.equal(result.valid, true);
+  assert.equal(fixture.created.length, 1);
+  assert.deepEqual(fixture.created[0], {
+    id: 'bootstrap-role-1',
+    email: 'raymond.devera@corrections.govt.nz',
+    role: 'Portfolio Administrator',
+    active: true,
+    principalId: 'fc10cf82-a7ab-4472-9225-483fef779c61',
+    displayName: 'Test Owner',
+    createdAt: fixture.created[0].createdAt,
+    updatedAt: fixture.created[0].updatedAt,
+    createdBy: 'fc10cf82-a7ab-4472-9225-483fef779c61',
+    updatedBy: 'fc10cf82-a7ab-4472-9225-483fef779c61',
+  });
+  assert.equal(fixture.created[0].createdAt, fixture.created[0].updatedAt);
+});
+
+test('bootstrapAdministrator rejects a second execution when an active administrator exists', async () => {
+  const fixture = bootstrapContext([{ id: 'existing-admin', role: 'Portfolio Administrator', active: true }]);
+
+  await assert.rejects(
+    bootstrapAdministrator({}, fixture.context),
+    /Bootstrap is already complete because an active Portfolio Administrator exists/,
+  );
+  assert.equal(fixture.created.length, 0);
+});
 
 test('no-op status change performs no writes', async () => {
   const fixture = context(initiative('Active'));
@@ -147,7 +203,9 @@ test('Portfolio Administrator can transition an unassigned Initiative', async ()
   const fixture = context(
     initiative('Backlog'),
     adminPrincipalId,
-    [groupIds.users, groupIds.administrators],
+    emails.admin,
+    [{ email: emails.admin, role: 'Portfolio Administrator', active: true }],
+    [],
   );
   const result = await changeInitiativeStatus(
     { initiativeRecordId, newStatus: 'Active' },
@@ -162,7 +220,9 @@ test('Initiative Owner cannot transition an unassigned Initiative', async () => 
   const fixture = context(
     initiative('Backlog'),
     unassignedOwnerPrincipalId,
-    [groupIds.users, groupIds.owners],
+    emails.owner,
+    [{ email: emails.owner, role: 'Initiative Owner', active: true }],
+    [],
   );
 
   await assert.rejects(
@@ -177,7 +237,9 @@ test('unauthorized Viewer cannot transition an Initiative', async () => {
   const fixture = context(
     initiative('Backlog'),
     viewerPrincipalId,
-    [groupIds.users, groupIds.viewers],
+    emails.viewer,
+    [{ email: emails.viewer, role: 'Viewer', active: true }],
+    [],
   );
 
   await assert.rejects(
@@ -197,6 +259,48 @@ test('invalid status value is rejected before mutation', async () => {
   );
   assert.equal(fixture.calls.update.length, 0);
   assert.equal(fixture.calls.create.length, 0);
+});
+
+test('active Viewer is resolved but cannot update an Initiative', async () => {
+  const fixture = context(
+    initiative(),
+    viewerPrincipalId,
+    emails.viewer,
+    [{ email: emails.viewer, role: 'Viewer', active: true }],
+    [],
+  );
+
+  await assert.rejects(updateInitiative({ initiativeRecordId, initiativeName: 'New' }, fixture.context), /Update is not permitted for Initiative/);
+});
+
+test('inactive role is denied even when the email has an assignment', async () => {
+  const fixture = context(
+    initiative('Backlog'),
+    ownerPrincipalId,
+    emails.inactive,
+    [{ email: emails.inactive, role: 'Initiative Owner', active: false }],
+    [{ initiative_id: initiativeRecordId, email: emails.inactive, active: true, assignmentRole: 'Owner' }],
+  );
+
+  await assert.rejects(
+    changeInitiativeStatus({ initiativeRecordId, newStatus: 'Active' }, fixture.context),
+    /No active application role is assigned/,
+  );
+});
+
+test('missing role is denied even when the email has an assignment', async () => {
+  const fixture = context(
+    initiative('Backlog'),
+    ownerPrincipalId,
+    emails.missing,
+    [],
+    [{ initiative_id: initiativeRecordId, email: emails.missing, active: true, assignmentRole: 'Owner' }],
+  );
+
+  await assert.rejects(
+    changeInitiativeStatus({ initiativeRecordId, newStatus: 'Active' }, fixture.context),
+    /No active application role is assigned/,
+  );
 });
 
 test('StatusHistory is append-only and has no direct mutation workflow', async () => {

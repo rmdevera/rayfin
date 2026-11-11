@@ -6,6 +6,13 @@
  */
 
 export type AppFunctionsSchema = {
+	bootstrapAdministrator: {
+		input: Record<string, never>;
+		output: {
+			valid: true;
+			userRole: { id: string; email: string; role: 'Portfolio Administrator'; active: true };
+		};
+	};
 	createInitiative: {
 		input: {
 			initiativeId: string;

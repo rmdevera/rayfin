@@ -1,15 +1,18 @@
 {
   "type": "module",
   "scripts": {
-    "test": "npm --prefix functions test"
+    "test": "npm --prefix functions test",
+    "build:frontend": "esbuild src/frontend.ts --bundle --format=iife --platform=browser --outfile=dist/auth.js && esbuild src/dashboard.ts --bundle --format=iife --platform=browser --outfile=dist/app.js"
   },
   "dependencies": {
+    "@microsoft/rayfin-auth-provider-fabric": "^1.36.2",
     "@microsoft/rayfin-client": "^1.36.2",
     "@microsoft/rayfin-core": "^1.36.2",
     "@microsoft/rayfin-data": "^1.36.2",
     "@microsoft/rayfin-guide": "^1.36.2"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6"
+    "@types/node": "^26.6.6",
+    "esbuild": "^0.25.0"
   }
 }
