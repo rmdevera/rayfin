@@ -92,6 +92,7 @@ type IdentifierDataSchema = {
 	StatusHistory: StatusHistoryRecord;
 	UserRole: UserRoleRecord;
 	InitiativeAssignment: InitiativeAssignmentRecord;
+	AuthorizationBootstrap: AuthorizationBootstrapRecord;
 };
 
 type UserRoleRecord = IdentifierRecord & {
@@ -111,6 +112,13 @@ type InitiativeAssignmentRecord = IdentifierRecord & {
 	active: boolean;
 	assignmentRole: 'Owner';
 	principalId?: string;
+};
+type AuthorizationBootstrapRecord = IdentifierRecord & {
+	key: string;
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
 };
 
 type IdentifierResult = { valid: true };
@@ -511,6 +519,7 @@ return { email, principalId, displayName, upn, roles };
 }
 
 const bootstrapAdministratorEmail = 'raymond.devera@corrections.govt.nz';
+const bootstrapAdministratorKey = 'initial-portfolio-administrator';
 
 export const bootstrapAdministrator = async (
 	_contextInput: Record<string, never>,
@@ -530,6 +539,15 @@ export const bootstrapAdministrator = async (
 	}
 
 	const timestamp = new Date();
+	try {
+		await context.getDataClient().AuthorizationBootstrap.create({
+			key: bootstrapAdministratorKey,
+			...auditFields(identity.principalId ?? identity.email, timestamp),
+		});
+	} catch {
+		reject('Bootstrap is already in progress or has already completed.');
+	}
+
 	const userRole = await context.getDataClient().UserRole.create({
 		email: bootstrapAdministratorEmail,
 		role: 'Portfolio Administrator',

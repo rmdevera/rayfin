@@ -244,6 +244,17 @@ export class InitiativeAssignment implements AuditFields {
 
 @entity()
 @authenticated('read')
+export class AuthorizationBootstrap implements AuditFields {
+  @uuid() id!: string;
+  @text({ max: 100, unique: true }) key!: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 320 }) createdBy!: string;
+  @text({ max: 320 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('read')
 export class DateDimension {
   @uuid() id!: string;
   @date() date!: Date;

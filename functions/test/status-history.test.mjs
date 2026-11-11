@@ -101,10 +101,19 @@ function context(
 
 function bootstrapContext(existingAdministrators = []) {
   const created = [];
+  const markers = [];
   return {
     context: {
       accessToken: accessToken('fc10cf82-a7ab-4472-9225-483fef779c61', 'raymond.devera@corrections.govt.nz'),
       getDataClient: () => ({
+        AuthorizationBootstrap: {
+          create: async (data) => {
+            if (markers.length > 0) throw new Error('unique constraint');
+            const record = { id: 'bootstrap-marker-1', ...data };
+            markers.push(record);
+            return record;
+          },
+        },
         UserRole: {
           where: () => ({
             first: () => ({ execute: async () => existingAdministrators }),
@@ -118,6 +127,7 @@ function bootstrapContext(existingAdministrators = []) {
       }),
     },
     created,
+    markers,
   };
 }
 
@@ -148,6 +158,17 @@ test('bootstrapAdministrator rejects a second execution when an active administr
   await assert.rejects(
     bootstrapAdministrator({}, fixture.context),
     /Bootstrap is already complete because an active Portfolio Administrator exists/,
+  );
+  assert.equal(fixture.created.length, 0);
+});
+
+test('bootstrapAdministrator rejects a concurrent or previously claimed bootstrap marker', async () => {
+  const fixture = bootstrapContext();
+  fixture.markers.push({ id: 'existing-marker' });
+
+  await assert.rejects(
+    bootstrapAdministrator({}, fixture.context),
+    /Bootstrap is already in progress or has already completed/,
   );
   assert.equal(fixture.created.length, 0);
 });
