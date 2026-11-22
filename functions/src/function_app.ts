@@ -438,9 +438,26 @@ function getAuthenticatedEmail(claims: Record<string, unknown>): string {
 	reject('The authenticated token is missing a trusted email claim.');
 }
 
-function getConfiguredAuthorization(): AuthorizationConfiguration {
-	const issuer = process.env.RAYFIN_ENTRA_ISSUER?.trim();
-	const audience = process.env.RAYFIN_ENTRA_AUDIENCE?.trim();
+function getConfiguredSecret(
+	context: RayfinContext<IdentifierDataSchema>,
+	name: 'RAYFIN_ENTRA_ISSUER' | 'RAYFIN_ENTRA_AUDIENCE',
+): string | undefined {
+	try {
+		const value = context.Secrets?.[name];
+		return typeof value === 'string' ? value.trim() : undefined;
+	} catch (error) {
+		if (!(error instanceof UserDataFunctionInvalidInputError)) throw error;
+		return undefined;
+	}
+}
+
+function getConfiguredAuthorization(context: RayfinContext<IdentifierDataSchema>): AuthorizationConfiguration {
+	const issuer = getConfiguredSecret(context, 'RAYFIN_ENTRA_ISSUER') ?? process.env.RAYFIN_ENTRA_ISSUER?.trim();
+	const audience = getConfiguredSecret(context, 'RAYFIN_ENTRA_AUDIENCE') ?? process.env.RAYFIN_ENTRA_AUDIENCE?.trim();
+	console.info('[authorization] configuration presence', {
+		issuerPresent: Boolean(issuer),
+		audiencePresent: Boolean(audience),
+	});
 	if (!issuer || !audience) {
 		reject('Authorization configuration is incomplete. RAYFIN_ENTRA_ISSUER and RAYFIN_ENTRA_AUDIENCE are required.');
 	}
@@ -464,7 +481,7 @@ function validateAuthenticatedToken(context: RayfinContext<IdentifierDataSchema>
 	upn: string;
 } {
 	const claims = decodeJwtPayload(context.accessToken);
-	const authorization = getConfiguredAuthorization();
+	const authorization = getConfiguredAuthorization(context);
 	if (claims.iss !== authorization.issuer) {
 		reject('The authenticated token issuer is not trusted.');
 	}
@@ -544,7 +561,12 @@ export const bootstrapAdministrator = async (
 			key: bootstrapAdministratorKey,
 			...auditFields(identity.principalId ?? identity.email, timestamp),
 		});
-	} catch {
+	} catch (error) {
+		console.error('[bootstrapAdministrator] AuthorizationBootstrap.create failed', {
+			name: error instanceof Error ? error.name : typeof error,
+			message: error instanceof Error ? error.message : String(error),
+			code: error && typeof error === 'object' && 'code' in error ? error.code : undefined,
+		});
 		reject('Bootstrap is already in progress or has already completed.');
 	}
 
@@ -561,6 +583,68 @@ export const bootstrapAdministrator = async (
 		principalId: identity.principalId ?? null,
 	});
 	return { valid: true, userRole };
+};
+
+export const temporaryRepairAdministrator = async (
+	_contextInput: Record<string, never>,
+	context: RayfinContext<IdentifierDataSchema>,
+): Promise<{ valid: true; userRole: UserRoleRecord }> => {
+	const identity = validateAuthenticatedToken(context);
+	if (identity.email !== bootstrapAdministratorEmail) {
+		reject('Temporary administrator repair is restricted to the approved administrator email.');
+	}
+
+	const existingAdministrators = await context.getDataClient().UserRole
+		.where({ role: { eq: 'Portfolio Administrator' }, active: { eq: true } })
+		.first(1)
+		.execute();
+	if (existingAdministrators.length > 0) {
+		reject('Temporary administrator repair refused because an active Portfolio Administrator exists.');
+	}
+
+	const timestamp = new Date();
+	const userRole = await context.getDataClient().UserRole.create({
+		email: bootstrapAdministratorEmail,
+		role: 'Portfolio Administrator',
+		active: true,
+		principalId: identity.principalId,
+		displayName: identity.displayName,
+		...auditFields(identity.principalId ?? identity.email, timestamp),
+	});
+	console.info('[temporaryRepairAdministrator] temporary repair created Portfolio Administrator', {
+		email: bootstrapAdministratorEmail,
+		principalId: identity.principalId ?? null,
+	});
+	return { valid: true, userRole };
+};
+
+export const getBootstrapStatus = async (
+	_input: Record<string, never>,
+	context: RayfinContext<IdentifierDataSchema>,
+): Promise<{
+	authorizationBootstrapCount: number;
+	authorizationBootstrapRecords: AuthorizationBootstrapRecord[];
+	raymondUserRoleRecords: UserRoleRecord[];
+	activePortfolioAdministratorCount: number;
+}> => {
+	const data = context.getDataClient();
+	const authorizationBootstrapAllRecords = await data.AuthorizationBootstrap.where({}).execute();
+	const authorizationBootstrapRecords = await data.AuthorizationBootstrap
+		.where({ key: { eq: 'initial-portfolio-administrator' } })
+		.execute();
+	const raymondUserRoleRecords = await data.UserRole
+		.where({ email: { eq: 'raymond.devera@corrections.govt.nz' } })
+		.execute();
+	const activePortfolioAdministrators = await data.UserRole
+		.where({ role: { eq: 'Portfolio Administrator' }, active: { eq: true } })
+		.execute();
+
+	return {
+		authorizationBootstrapCount: authorizationBootstrapAllRecords.length,
+		authorizationBootstrapRecords,
+		raymondUserRoleRecords,
+		activePortfolioAdministratorCount: activePortfolioAdministrators.length,
+	};
 };
 
 async function isOwnedInitiative(
@@ -732,6 +816,20 @@ udf.func(
 	'bootstrapAdministrator',
 	async (_input: Record<string, never>, context: RayfinContext<IdentifierDataSchema>): Promise<{ valid: true; userRole: UserRoleRecord }> =>
 		bootstrapAdministrator(_input, context),
+	[],
+);
+
+udf.func(
+	'temporaryRepairAdministrator',
+	async (_input: Record<string, never>, context: RayfinContext<IdentifierDataSchema>): Promise<{ valid: true; userRole: UserRoleRecord }> =>
+		temporaryRepairAdministrator(_input, context),
+	[],
+);
+
+udf.func(
+	'getBootstrapStatus',
+	async (_input: Record<string, never>, context: RayfinContext<IdentifierDataSchema>) =>
+		getBootstrapStatus(_input, context),
 	[],
 );
 

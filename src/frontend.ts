@@ -2,7 +2,7 @@ import { RayfinClient } from '@microsoft/rayfin-client';
 import { ensureSignedInWithFabric, initEmbeddedAuth } from '@microsoft/rayfin-auth-provider-fabric';
 import type { PncPortfolioSchema } from '../data/schema.js';
 import type { AppFunctionsSchema } from '../functions/src/types.js';
-import type { Initiative } from '../data/entities.js';
+import type { Initiative, StatusHistory } from '../data/entities.js';
 
 type AuthState = 'loading' | 'authenticated' | 'unauthenticated' | 'expired';
 
@@ -14,6 +14,22 @@ type RayfinSession = {
     role?: string;
   } | null;
 };
+
+type CreateInitiativeRequest = {
+  payload: AppFunctionsSchema['createInitiative']['input'];
+};
+
+type CreateInitiativeResult =
+  | { success: true; result: AppFunctionsSchema['createInitiative']['output'] }
+  | { success: false; error: { message: string; code?: string } };
+
+type StatusChangeRequest = {
+  payload: AppFunctionsSchema['changeInitiativeStatus']['input'];
+};
+
+type StatusChangeResult =
+  | { success: true; result: AppFunctionsSchema['changeInitiativeStatus']['output'] }
+  | { success: false; error: { message: string; code?: string } };
 
 const client = new RayfinClient<PncPortfolioSchema, AppFunctionsSchema>({
   baseUrl: 'https://0b7e5222540e4c3ab661bbfa0c2e11b7.pbidedicated.windows.net/webapi/capacities/0b7e5222-540e-4c3a-b661-bbfa0c2e11b7/workloads/BaaS/BaaSService/automatic/v1/workspaces/d0d1d233-2e94-4f83-bd21-3734de5bd952/appbackends/b23dffb3-ff4b-4af5-b10d-7a40a38069ae/',
@@ -31,8 +47,17 @@ const userName = document.querySelector<HTMLElement>('#current-user-name');
 const userRole = document.querySelector<HTMLElement>('#current-user-role');
 const userInitials = document.querySelector<HTMLElement>('#current-user-initials');
 const greeting = document.querySelector<HTMLElement>('#current-user-greeting');
-const workplanRows = document.querySelector<HTMLTableSectionElement>('#workplan-rows');
 const workplanState = document.querySelector<HTMLElement>('#workplan-state');
+const authDiagnosticsPanel = document.querySelector<HTMLElement>('#auth-diagnostics-panel');
+const authDiagnosticsValues = {
+  isAuthenticated: document.querySelector<HTMLElement>('#auth-diagnostics-authenticated'),
+  userId: document.querySelector<HTMLElement>('#auth-diagnostics-user-id'),
+  userEmail: document.querySelector<HTMLElement>('#auth-diagnostics-user-email'),
+  tokenLength: document.querySelector<HTMLElement>('#auth-diagnostics-token-length'),
+  tokenValue: document.querySelector<HTMLTextAreaElement>('#auth-diagnostics-token-value'),
+};
+
+const isAuthDiagnosticsBuild = true;
 
 const formatDate = (value: Date | string) => {
   const date = new Date(value);
@@ -71,67 +96,11 @@ const createCell = (value: string, className?: string) => {
   return cell;
 };
 
-const statusClass = (status: Initiative['status']) => {
-  if (status === 'Active' || status === 'Completed') return 'status-track';
-  if (status === 'On-hold') return 'status-risk';
-  return 'status-neutral';
-};
+let initiativeState: Initiative[] = [];
 
-const renderInitiatives = (initiatives: Initiative[]) => {
-  if (!workplanRows) return;
-  workplanRows.replaceChildren();
-  const statusCounts = new Map<string, number>();
-  initiatives.forEach((initiative) => statusCounts.set(initiative.status, (statusCounts.get(initiative.status) ?? 0) + 1));
-
-  initiatives.forEach((initiative) => {
-    const row = document.createElement('tr');
-    row.dataset.status = initiative.status;
-    const initiativeCell = document.createElement('td');
-    const name = document.createElement('div');
-    name.className = 'workplan-name';
-    const badge = document.createElement('span');
-    badge.className = 'plan-badge coral';
-    badge.textContent = initiative.initiativeId.slice(-2);
-    const summary = document.createElement('span');
-    const title = document.createElement('strong');
-    title.textContent = initiative.initiativeName;
-    const identifier = document.createElement('small');
-    identifier.textContent = initiative.initiativeId;
-    summary.append(title, identifier);
-    name.append(badge, summary);
-    initiativeCell.append(name);
-    const statusCell = document.createElement('td');
-    const status = document.createElement('span');
-    status.className = `status ${statusClass(initiative.status)}`;
-    status.textContent = initiative.status;
-    statusCell.append(status);
-    row.append(
-      initiativeCell,
-      statusCell,
-      createCell(initiative.currentStage),
-      createCell(initiative.changeScale),
-      createCell(initiative.businessOwner),
-      createCell(initiative.lead),
-      createCell(formatDate(initiative.updatedAt)),
-    );
-    workplanRows.append(row);
-  });
-
-  const filterButtons = [...document.querySelectorAll<HTMLButtonElement>('.filter-button')];
-  const statuses = [...statusCounts.keys()].slice(0, filterButtons.length - 1);
-  filterButtons.forEach((button, index) => {
-    if (index === 0) {
-      button.dataset.filter = 'All';
-      button.innerHTML = `All <span>${initiatives.length}</span>`;
-      return;
-    }
-    const status = statuses[index - 1];
-    button.dataset.filter = status ?? '__unused__';
-    button.innerHTML = status ? `${status} <span>${statusCounts.get(status)}</span>` : '';
-    button.hidden = !status;
-  });
-  setWorkplanState(initiatives.length === 0 ? 'empty' : 'hidden');
-  window.dispatchEvent(new CustomEvent('rayfin:initiatives-rendered'));
+const publishInitiatives = (initiatives: Initiative[]) => {
+  initiativeState = initiatives;
+  window.dispatchEvent(new CustomEvent<Initiative[]>('rayfin:initiatives-loaded', { detail: initiativeState }));
 };
 
 let initiativesLoadPromise: Promise<void> | null = null;
@@ -141,21 +110,11 @@ const loadInitiatives = () => {
     setWorkplanState('loading');
     try {
       const initiatives = await client.data.Initiative
-        .select([
-          'id',
-          'initiativeId',
-          'initiativeName',
-          'status',
-          'currentStage',
-          'changeScale',
-          'businessOwner',
-          'lead',
-          'updatedAt',
-        ])
+        .select(['id', 'initiativeId', 'initiativeName', 'status', 'currentStage', 'changeScale', 'businessOwner', 'lead', 'updatedAt'])
         .orderBy({ updatedAt: 'desc' })
         .first(100)
         .execute();
-      renderInitiatives(initiatives);
+      publishInitiatives(initiatives);
     } catch (error) {
       console.error('Failed to load Initiative records', error);
       setWorkplanState('error');
@@ -165,6 +124,102 @@ const loadInitiatives = () => {
   })();
   return initiativesLoadPromise;
 };
+
+const loadInitiativeDetail = async (initiativeId: string) => {
+  window.dispatchEvent(new CustomEvent<string>('rayfin:initiative-detail-loading', { detail: initiativeId }));
+  try {
+    const initiative = await client.data.Initiative.findById(initiativeId);
+    window.dispatchEvent(new CustomEvent<Initiative | null>('rayfin:initiative-detail-loaded', { detail: initiative ?? null }));
+    if (initiative) await loadStatusHistory(initiative.id);
+    else window.dispatchEvent(new CustomEvent<StatusHistory[]>('rayfin:status-history-loaded', { detail: [] }));
+  } catch (error) {
+    console.error('Failed to load Initiative detail', error);
+    window.dispatchEvent(new CustomEvent('rayfin:initiative-detail-error'));
+    window.dispatchEvent(new CustomEvent('rayfin:status-history-error'));
+  }
+};
+
+const loadStatusHistory = async (initiativeId: string) => {
+  window.dispatchEvent(new CustomEvent<string>('rayfin:status-history-loading', { detail: initiativeId }));
+  try {
+    const history = await client.data.StatusHistory
+      .select(['id', 'initiative_id', 'oldStatus', 'newStatus', 'changedAt', 'changedByObjectId', 'changedByDisplayName', 'changedByUPN', 'reason', 'notes'])
+      .where({ initiative_id: { eq: initiativeId } })
+      .orderBy({ changedAt: 'desc' })
+      .first(100)
+      .execute();
+    window.dispatchEvent(new CustomEvent<StatusHistory[]>('rayfin:status-history-loaded', { detail: history }));
+  } catch (error) {
+    console.error('Failed to load Initiative status history', error);
+    window.dispatchEvent(new CustomEvent('rayfin:status-history-error'));
+  }
+};
+
+const describeFunctionError = (error: unknown) => ({
+  message: error instanceof Error ? error.message : String(error),
+  code: error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined,
+});
+
+window.addEventListener('rayfin:create-initiative-request', (event) => {
+  const { payload } = (event as CustomEvent<CreateInitiativeRequest>).detail;
+  void (async () => {
+    try {
+      await client.functions.validateInitiativeIdentifier.invoke({ initiativeId: payload.initiativeId });
+      const classification = await client.functions.validateInitiativeClassification.invoke({
+        serviceCategory: payload.serviceCategory,
+        pcCategory: payload.pcCategory,
+        theme: payload.theme,
+        peopleOutcome: payload.peopleOutcome,
+      });
+      const result = await client.functions.createInitiative.invoke({ ...payload, ...classification });
+      if (!result || typeof result.id !== 'string' || typeof result.initiativeId !== 'string') {
+        throw new Error('Unexpected create Initiative response.');
+      }
+      await loadInitiatives();
+      window.dispatchEvent(new CustomEvent<CreateInitiativeResult>('rayfin:create-initiative-result', {
+        detail: { success: true, result },
+      }));
+    } catch (error) {
+      console.error('Failed to create Initiative', error);
+      window.dispatchEvent(new CustomEvent<CreateInitiativeResult>('rayfin:create-initiative-result', {
+        detail: { success: false, error: describeFunctionError(error) },
+      }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:status-change-request', (event) => {
+  const { payload } = (event as CustomEvent<StatusChangeRequest>).detail;
+  void (async () => {
+    try {
+      const result = await client.functions.changeInitiativeStatus.invoke(payload);
+      if (!result || typeof result.initiative?.id !== 'string' || typeof result.initiative?.initiativeId !== 'string') {
+        throw new Error('Unexpected status change response.');
+      }
+      await loadInitiativeDetail(payload.initiativeRecordId);
+      window.dispatchEvent(new CustomEvent<StatusChangeResult>('rayfin:status-change-result', {
+        detail: { success: true, result },
+      }));
+    } catch (error) {
+      console.error('Failed to change Initiative status', error);
+      window.dispatchEvent(new CustomEvent<StatusChangeResult>('rayfin:status-change-result', {
+        detail: { success: false, error: describeFunctionError(error) },
+      }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:status-history-retry', (event) => {
+  const initiativeId = (event as CustomEvent<string>).detail;
+  if (initiativeId) void loadStatusHistory(initiativeId);
+});
+
+window.addEventListener('rayfin:initiative-selected', (event) => {
+  const initiativeId = (event as CustomEvent<string>).detail;
+  if (initiativeId) void loadInitiativeDetail(initiativeId);
+});
 
 workplanState?.addEventListener('click', (event) => {
   if ((event.target as HTMLElement).dataset.retryInitiatives === 'true') void loadInitiatives();
@@ -261,5 +316,19 @@ const initializeAuth = async () => {
     setAuthState('expired');
   }
 };
+
+const readAuthDiagnostics = async () => {
+  if (!isAuthDiagnosticsBuild || !authDiagnosticsPanel) return;
+  const session = await client.auth.getSession();
+  const accessToken = getCurrentAccessToken();
+  authDiagnosticsValues.isAuthenticated && (authDiagnosticsValues.isAuthenticated.textContent = String(session?.isAuthenticated ?? false));
+  authDiagnosticsValues.userId && (authDiagnosticsValues.userId.textContent = session?.user?.id ?? 'Not available');
+  authDiagnosticsValues.userEmail && (authDiagnosticsValues.userEmail.textContent = session?.user?.email ?? 'Not available');
+  authDiagnosticsValues.tokenLength && (authDiagnosticsValues.tokenLength.textContent = accessToken ? String(accessToken.length) : '0');
+  authDiagnosticsValues.tokenValue && (authDiagnosticsValues.tokenValue.value = accessToken ?? '');
+};
+
+const getCurrentAccessToken = () => (client.auth as unknown as { accessToken?: string | null }).accessToken ?? null;
+void readAuthDiagnostics();
 
 void initializeAuth();

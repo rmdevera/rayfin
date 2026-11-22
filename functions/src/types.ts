@@ -13,6 +13,40 @@ export type AppFunctionsSchema = {
 			userRole: { id: string; email: string; role: 'Portfolio Administrator'; active: true };
 		};
 	};
+	temporaryRepairAdministrator: {
+		input: Record<string, never>;
+		output: {
+			valid: true;
+			userRole: { id: string; email: string; role: 'Portfolio Administrator'; active: true };
+		};
+	};
+	getBootstrapStatus: {
+		input: Record<string, never>;
+		output: {
+			authorizationBootstrapCount: number;
+			authorizationBootstrapRecords: Array<{
+				id: string;
+				key: string;
+				createdAt: string;
+				updatedAt: string;
+				createdBy: string;
+				updatedBy: string;
+			}>;
+			raymondUserRoleRecords: Array<{
+				id: string;
+				email: string;
+				role: 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer';
+				active: boolean;
+				principalId?: string;
+				displayName?: string;
+				createdAt: string;
+				updatedAt: string;
+				createdBy: string;
+				updatedBy: string;
+			}>;
+			activePortfolioAdministratorCount: number;
+		};
+	};
 	createInitiative: {
 		input: {
 			initiativeId: string;

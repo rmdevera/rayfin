@@ -33,3 +33,8 @@ services:
     buildCommand: npm run build
     auth:
       type: application
+secrets:
+  - name: RAYFIN_ENTRA_ISSUER
+    description: "TODO: Add description for this secret"
+  - name: RAYFIN_ENTRA_AUDIENCE
+    description: "TODO: Add description for this secret"

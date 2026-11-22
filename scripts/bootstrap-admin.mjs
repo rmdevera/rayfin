@@ -39,7 +39,9 @@ async function main() {
 	});
 	const functions = createFunctionsApi(apiClient);
 
-	const result = await functions.bootstrapAdministrator.invoke({});
+	const result = await functions.temporaryRepairAdministrator.invoke({
+		_input: {},
+	});
 	const userRole = result.userRole;
 
 	console.log('Bootstrap succeeded.');

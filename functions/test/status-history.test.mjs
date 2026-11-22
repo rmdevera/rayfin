@@ -17,12 +17,15 @@ const emails = {
 
 process.env.RAYFIN_ENTRA_ISSUER = 'https://issuer.example.test';
 process.env.RAYFIN_ENTRA_AUDIENCE = 'rayfin-test';
-const { bootstrapAdministrator, changeInitiativeStatus, updateInitiative } = await import('../dist/src/function_app.js');
+const { bootstrapAdministrator, changeInitiativeStatus, getBootstrapStatus, temporaryRepairAdministrator, updateInitiative } = await import('../dist/src/function_app.js');
 
-function accessToken(principalId, email) {
+function accessToken(principalId, email, authorization = {
+  issuer: process.env.RAYFIN_ENTRA_ISSUER,
+  audience: process.env.RAYFIN_ENTRA_AUDIENCE,
+}) {
   const payload = {
-    iss: process.env.RAYFIN_ENTRA_ISSUER,
-    aud: process.env.RAYFIN_ENTRA_AUDIENCE,
+    iss: authorization.issuer,
+    aud: authorization.audience,
     exp: Math.floor(Date.now() / 1000) + 3600,
     sub: principalId,
     name: 'Test Owner',
@@ -99,12 +102,13 @@ function context(
   };
 }
 
-function bootstrapContext(existingAdministrators = []) {
+function bootstrapContext(existingAdministrators = [], secrets, authorization) {
   const created = [];
   const markers = [];
   return {
     context: {
-      accessToken: accessToken('fc10cf82-a7ab-4472-9225-483fef779c61', 'raymond.devera@corrections.govt.nz'),
+      accessToken: accessToken('fc10cf82-a7ab-4472-9225-483fef779c61', 'raymond.devera@corrections.govt.nz', authorization),
+      Secrets: secrets,
       getDataClient: () => ({
         AuthorizationBootstrap: {
           create: async (data) => {
@@ -131,6 +135,44 @@ function bootstrapContext(existingAdministrators = []) {
   };
 }
 
+function bootstrapStatusContext() {
+  const marker = {
+    id: 'bootstrap-marker-1',
+    key: 'initial-portfolio-administrator',
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+    createdBy: 'bootstrap-principal',
+    updatedBy: 'bootstrap-principal',
+  };
+  const unrelatedMarker = { ...marker, id: 'bootstrap-marker-2', key: 'other-bootstrap' };
+  const role = {
+    id: 'bootstrap-role-1',
+    email: 'raymond.devera@corrections.govt.nz',
+    role: 'Portfolio Administrator',
+    active: true,
+    principalId: 'bootstrap-principal',
+    displayName: 'Raymond Devera',
+    createdAt: marker.createdAt,
+    updatedAt: marker.updatedAt,
+    createdBy: 'bootstrap-principal',
+    updatedBy: 'bootstrap-principal',
+  };
+  return {
+    context: {
+      getDataClient: () => ({
+        AuthorizationBootstrap: {
+          where: (filter) => ({ execute: async () => filter.key ? [marker] : [marker, unrelatedMarker] }),
+        },
+        UserRole: {
+          where: (filter) => ({
+            execute: async () => filter.email ? [role] : [role],
+          }),
+        },
+      }),
+    },
+  };
+}
+
 test('bootstrapAdministrator creates the first Portfolio Administrator with audit fields', async () => {
   const fixture = bootstrapContext();
   const result = await bootstrapAdministrator({}, fixture.context);
@@ -152,6 +194,29 @@ test('bootstrapAdministrator creates the first Portfolio Administrator with audi
   assert.equal(fixture.created[0].createdAt, fixture.created[0].updatedAt);
 });
 
+test('bootstrapAdministrator prefers Rayfin secrets over environment configuration', async () => {
+  const originalIssuer = process.env.RAYFIN_ENTRA_ISSUER;
+  const originalAudience = process.env.RAYFIN_ENTRA_AUDIENCE;
+  const authorization = {
+    issuer: 'https://context-issuer.example.test',
+    audience: 'context-audience',
+  };
+  process.env.RAYFIN_ENTRA_ISSUER = 'https://environment-issuer.example.test';
+  process.env.RAYFIN_ENTRA_AUDIENCE = 'environment-audience';
+  try {
+    const fixture = bootstrapContext([], {
+      RAYFIN_ENTRA_ISSUER: authorization.issuer,
+      RAYFIN_ENTRA_AUDIENCE: authorization.audience,
+    }, authorization);
+    const result = await bootstrapAdministrator({}, fixture.context);
+
+    assert.equal(result.valid, true);
+  } finally {
+    process.env.RAYFIN_ENTRA_ISSUER = originalIssuer;
+    process.env.RAYFIN_ENTRA_AUDIENCE = originalAudience;
+  }
+});
+
 test('bootstrapAdministrator rejects a second execution when an active administrator exists', async () => {
   const fixture = bootstrapContext([{ id: 'existing-admin', role: 'Portfolio Administrator', active: true }]);
 
@@ -171,6 +236,62 @@ test('bootstrapAdministrator rejects a concurrent or previously claimed bootstra
     /Bootstrap is already in progress or has already completed/,
   );
   assert.equal(fixture.created.length, 0);
+});
+
+test('temporaryRepairAdministrator creates the administrator without a bootstrap marker', async () => {
+  const fixture = bootstrapContext();
+  const result = await temporaryRepairAdministrator({}, fixture.context);
+
+  assert.equal(result.valid, true);
+  assert.equal(fixture.markers.length, 0);
+  assert.equal(fixture.created.length, 1);
+  assert.deepEqual(fixture.created[0], {
+    id: 'bootstrap-role-1',
+    email: 'raymond.devera@corrections.govt.nz',
+    role: 'Portfolio Administrator',
+    active: true,
+    principalId: 'fc10cf82-a7ab-4472-9225-483fef779c61',
+    displayName: 'Test Owner',
+    createdAt: fixture.created[0].createdAt,
+    updatedAt: fixture.created[0].updatedAt,
+    createdBy: 'fc10cf82-a7ab-4472-9225-483fef779c61',
+    updatedBy: 'fc10cf82-a7ab-4472-9225-483fef779c61',
+  });
+});
+
+test('temporaryRepairAdministrator refuses an existing active administrator', async () => {
+  const fixture = bootstrapContext([{ id: 'existing-admin', role: 'Portfolio Administrator', active: true }]);
+
+  await assert.rejects(
+    temporaryRepairAdministrator({}, fixture.context),
+    /Temporary administrator repair refused because an active Portfolio Administrator exists/,
+  );
+  assert.equal(fixture.created.length, 0);
+  assert.equal(fixture.markers.length, 0);
+});
+
+test('temporaryRepairAdministrator uses the Raymond email allowlist', async () => {
+  const fixture = bootstrapContext();
+  fixture.context.accessToken = accessToken('other-principal', 'other@example.test');
+
+  await assert.rejects(
+    temporaryRepairAdministrator({}, fixture.context),
+    /Temporary administrator repair is restricted to the approved administrator email/,
+  );
+  assert.equal(fixture.created.length, 0);
+  assert.equal(fixture.markers.length, 0);
+});
+
+test('getBootstrapStatus reads bootstrap state without mutation operations', async () => {
+  const fixture = bootstrapStatusContext();
+  const result = await getBootstrapStatus({}, fixture.context);
+
+  assert.equal(result.authorizationBootstrapCount, 2);
+  assert.equal(result.authorizationBootstrapRecords[0].key, 'initial-portfolio-administrator');
+  assert.equal(result.raymondUserRoleRecords[0].email, 'raymond.devera@corrections.govt.nz');
+  assert.equal(result.activePortfolioAdministratorCount, 1);
+  assert.equal('create' in fixture.context.getDataClient().AuthorizationBootstrap, false);
+  assert.equal('create' in fixture.context.getDataClient().UserRole, false);
 });
 
 test('no-op status change performs no writes', async () => {
