@@ -23,6 +23,14 @@ type CreateInitiativeResult =
   | { success: true; result: AppFunctionsSchema['createInitiative']['output'] }
   | { success: false; error: { message: string; code?: string } };
 
+type UpdateInitiativeRequest = {
+  payload: AppFunctionsSchema['updateInitiative']['input'];
+};
+
+type UpdateInitiativeResult =
+  | { success: true; result: AppFunctionsSchema['updateInitiative']['output'] }
+  | { success: false; error: { message: string; code?: string } };
+
 type StatusChangeRequest = {
   payload: AppFunctionsSchema['changeInitiativeStatus']['input'];
 };
@@ -100,6 +108,7 @@ let initiativeState: Initiative[] = [];
 
 const publishInitiatives = (initiatives: Initiative[]) => {
   initiativeState = initiatives;
+  setWorkplanState(initiatives.length > 0 ? 'hidden' : 'empty');
   window.dispatchEvent(new CustomEvent<Initiative[]>('rayfin:initiatives-loaded', { detail: initiativeState }));
 };
 
@@ -108,9 +117,10 @@ const loadInitiatives = () => {
   if (initiativesLoadPromise) return initiativesLoadPromise;
   initiativesLoadPromise = (async () => {
     setWorkplanState('loading');
+    window.dispatchEvent(new CustomEvent('rayfin:initiatives-loading'));
     try {
       const initiatives = await client.data.Initiative
-        .select(['id', 'initiativeId', 'initiativeName', 'status', 'currentStage', 'changeScale', 'businessOwner', 'lead', 'updatedAt'])
+        .select(['id', 'initiativeId', 'initiativeName', 'status', 'currentStage', 'changeScale', 'serviceCategory', 'pcCategory', 'theme', 'peopleOutcome', 'commissionedDate', 'closureDate', 'businessOwner', 'lead', 'updatedAt'])
         .orderBy({ updatedAt: 'desc' })
         .first(100)
         .execute();
@@ -118,6 +128,7 @@ const loadInitiatives = () => {
     } catch (error) {
       console.error('Failed to load Initiative records', error);
       setWorkplanState('error');
+      window.dispatchEvent(new CustomEvent('rayfin:initiatives-error'));
     } finally {
       initiativesLoadPromise = null;
     }
@@ -184,6 +195,33 @@ window.addEventListener('rayfin:create-initiative-request', (event) => {
     } catch (error) {
       console.error('Failed to create Initiative', error);
       window.dispatchEvent(new CustomEvent<CreateInitiativeResult>('rayfin:create-initiative-result', {
+        detail: { success: false, error: describeFunctionError(error) },
+      }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:update-initiative-request', (event) => {
+  const { payload } = (event as CustomEvent<UpdateInitiativeRequest>).detail;
+  void (async () => {
+    try {
+      const classification = await client.functions.validateInitiativeClassification.invoke({
+        serviceCategory: payload.serviceCategory,
+        pcCategory: payload.pcCategory,
+        theme: payload.theme,
+        peopleOutcome: payload.peopleOutcome,
+      });
+      const result = await client.functions.updateInitiative.invoke({ ...payload, ...classification });
+      if (!result || typeof result.id !== 'string' || typeof result.initiativeId !== 'string') {
+        throw new Error('Unexpected update Initiative response.');
+      }
+      await Promise.all([loadInitiatives(), loadInitiativeDetail(payload.initiativeRecordId)]);
+      window.dispatchEvent(new CustomEvent<UpdateInitiativeResult>('rayfin:update-initiative-result', {
+        detail: { success: true, result },
+      }));
+    } catch (error) {
+      console.error('Failed to update Initiative', error);
+      window.dispatchEvent(new CustomEvent<UpdateInitiativeResult>('rayfin:update-initiative-result', {
         detail: { success: false, error: describeFunctionError(error) },
       }));
     }

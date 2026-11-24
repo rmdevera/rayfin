@@ -1,11 +1,7 @@
 import type { Initiative, StatusHistory } from '../data/entities.js';
 import type { AppFunctionsSchema } from '../functions/src/types.js';
 
-const modal = document.querySelector<HTMLElement>('#modal');
 const openModalButton = document.querySelector<HTMLButtonElement>('#open-modal');
-const closeModalButton = document.querySelector<HTMLButtonElement>('#close-modal');
-const cancelModalButton = document.querySelector<HTMLButtonElement>('#cancel-modal');
-const newPlanForm = document.querySelector<HTMLFormElement>('#new-plan-form');
 const searchInput = document.querySelector<HTMLInputElement>('#search-input');
 const filterButtons = [...document.querySelectorAll<HTMLButtonElement>('.filter-button')];
 const mobileMenu = document.querySelector<HTMLButtonElement>('.mobile-menu');
@@ -23,6 +19,7 @@ const validationSummary = document.querySelector<HTMLElement>('#initiative-valid
 const savePlaceholder = document.querySelector<HTMLElement>('#initiative-save-placeholder');
 const createSubmitButton = createForm?.querySelector<HTMLButtonElement>('[data-create-submit]');
 const detailFeedback = document.querySelector<HTMLElement>('#initiative-operation-feedback');
+const editInitiativeButton = document.querySelector<HTMLButtonElement>('[data-edit-initiative]');
 const openStatusButton = document.querySelector<HTMLButtonElement>('[data-open-status-change]');
 const statusPanel = document.querySelector<HTMLElement>('#status-change-panel');
 const statusForm = document.querySelector<HTMLFormElement>('#initiative-status-form');
@@ -33,10 +30,38 @@ const statusValidationSummary = document.querySelector<HTMLElement>('#status-val
 const statusFeedback = document.querySelector<HTMLElement>('#status-change-feedback');
 const historyState = document.querySelector<HTMLElement>('#status-history-state');
 const historyRows = document.querySelector<HTMLTableSectionElement>('#status-history-rows');
+const dashboardMetrics = {
+  total: document.querySelector<HTMLElement>('#metric-total'),
+  active: document.querySelector<HTMLElement>('#metric-active'),
+  planned: document.querySelector<HTMLElement>('#metric-planned'),
+  onHold: document.querySelector<HTMLElement>('#metric-on-hold'),
+  completed: document.querySelector<HTMLElement>('#metric-completed'),
+  completionRate: document.querySelector<HTMLElement>('#metric-completion-rate'),
+  focusRate: document.querySelector<HTMLElement>('#focus-rate'),
+  focusCaption: document.querySelector<HTMLElement>('#focus-caption'),
+  statusCounts: {
+    backlog: document.querySelector<HTMLElement>('#status-count-backlog'),
+    active: document.querySelector<HTMLElement>('#status-count-active'),
+    onHold: document.querySelector<HTMLElement>('#status-count-on-hold'),
+    completed: document.querySelector<HTMLElement>('#status-count-completed'),
+    cancelled: document.querySelector<HTMLElement>('#status-count-cancelled'),
+  },
+};
+const dashboardMetricsState = document.querySelector<HTMLElement>('#dashboard-metrics-state');
+const dashboardSurfaces = {
+  status: document.querySelector<HTMLElement>('#status-distribution'),
+  pipeline: document.querySelector<HTMLElement>('#initiative-pipeline'),
+  scale: document.querySelector<HTMLElement>('#scale-breakdown'),
+  activity: document.querySelector<HTMLTableSectionElement>('#recent-activity-rows'),
+  owners: document.querySelector<HTMLTableSectionElement>('#owner-summary-rows'),
+  quality: document.querySelector<HTMLElement>('#data-quality-summary'),
+};
 let initiativeState: Initiative[] = [];
 let selectedInitiativeId: string | null = null;
 let selectedFilter = 'All';
 let currentDetailStatus: Initiative['status'] | null = null;
+let currentDetailInitiative: Initiative | null = null;
+let createFormMode: 'create' | 'edit' = 'create';
 
 type CreateField =
   | 'initiativeId'
@@ -59,6 +84,11 @@ type CreateField =
   | 'expectedBenefits';
 
 const requiredCreateFields: CreateField[] = ['initiativeId', 'initiativeName', 'status', 'type', 'currentStage'];
+const editableInitiativeFields: CreateField[] = [
+  'initiativeName', 'type', 'currentStage', 'changeScale', 'businessOwner', 'lead',
+  'serviceCategory', 'pcCategory', 'theme', 'peopleOutcome', 'commissionedDate', 'closureDate',
+  'description', 'problemOpportunity', 'changeDescription', 'expectedBenefits',
+];
 const createFieldLabels: Record<CreateField, string> = {
   initiativeId: 'Initiative ID', initiativeName: 'Initiative name', status: 'Status', type: 'Type',
   currentStage: 'Current stage', changeScale: 'Change scale', businessOwner: 'Business owner', lead: 'Lead',
@@ -94,6 +124,140 @@ const createCell = (value: string) => {
   const cell = document.createElement('td');
   cell.textContent = value;
   return cell;
+};
+
+const setDashboardMetricsState = (state: 'loading' | 'empty' | 'error' | 'ready') => {
+  if (!dashboardMetricsState) return;
+  dashboardMetricsState.hidden = state === 'ready';
+  dashboardMetricsState.dataset.state = state;
+  dashboardMetricsState.textContent = state === 'loading'
+    ? 'Loading initiative metrics...'
+    : state === 'empty'
+      ? 'No initiatives are available for this account.'
+      : state === 'error'
+        ? 'Initiative metrics could not be loaded.'
+        : '';
+};
+
+const resetDashboardMetrics = () => {
+  dashboardMetrics.total && (dashboardMetrics.total.textContent = '—');
+  dashboardMetrics.active && (dashboardMetrics.active.textContent = '—');
+  dashboardMetrics.planned && (dashboardMetrics.planned.textContent = '—');
+  dashboardMetrics.onHold && (dashboardMetrics.onHold.textContent = '—');
+  dashboardMetrics.completed && (dashboardMetrics.completed.textContent = '—');
+  dashboardMetrics.completionRate && (dashboardMetrics.completionRate.textContent = '—');
+  dashboardMetrics.focusRate && (dashboardMetrics.focusRate.textContent = '—');
+  Object.values(dashboardSurfaces).forEach((surface) => surface?.replaceChildren());
+};
+
+const renderBarRows = (element: HTMLElement | null, values: Array<{ label: string; count: number }>) => {
+  if (!element) return;
+  const maximum = Math.max(...values.map(({ count }) => count), 1);
+  element.replaceChildren(...values.map(({ label, count }) => {
+    const row = document.createElement('div');
+    row.className = 'dashboard-bar-row';
+    const heading = document.createElement('div');
+    heading.className = 'dashboard-bar-heading';
+    const name = document.createElement('span');
+    name.textContent = label;
+    const total = document.createElement('strong');
+    total.textContent = String(count);
+    heading.append(name, total);
+    const track = document.createElement('div');
+    track.className = 'dashboard-bar-track';
+    const fill = document.createElement('i');
+    fill.style.width = `${Math.round((count / maximum) * 100)}%`;
+    track.append(fill);
+    row.append(heading, track);
+    return row;
+  }));
+};
+
+const renderDashboardDetail = () => {
+  const countBy = (values: readonly string[], getValue: (initiative: Initiative) => string) => values.map((value) => ({
+    label: value,
+    count: initiativeState.filter((initiative) => getValue(initiative) === value).length,
+  }));
+  const pipelineLabels: Record<Initiative['currentStage'], string> = {
+    Explore: 'Discovery',
+    Design: 'Planning',
+    Deliver: 'Delivery',
+    Closure: 'Closure',
+  };
+  renderBarRows(dashboardSurfaces.status, countBy(['Backlog', 'Active', 'On Hold', 'Completed', 'Cancelled'], (initiative) => initiative.status === 'On-hold' ? 'On Hold' : initiative.status));
+  renderBarRows(dashboardSurfaces.pipeline, countBy(['Discovery', 'Planning', 'Delivery', 'Closure'], (initiative) => pipelineLabels[initiative.currentStage]));
+  renderBarRows(dashboardSurfaces.scale, countBy(['Small', 'Medium', 'Large'], (initiative) => initiative.changeScale));
+
+  if (dashboardSurfaces.activity) {
+    dashboardSurfaces.activity.replaceChildren(...[...initiativeState]
+      .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime())
+      .slice(0, 10)
+      .map((initiative) => {
+        const row = document.createElement('tr');
+        [initiative.initiativeId, initiative.initiativeName, initiative.status, formatDate(initiative.updatedAt)].forEach((value) => row.append(createCell(value)));
+        return row;
+      }));
+  }
+
+  if (dashboardSurfaces.owners) {
+    const owners = new Map<string, number>();
+    initiativeState.forEach((initiative) => {
+      const owner = formatText(initiative.businessOwner);
+      owners.set(owner, (owners.get(owner) ?? 0) + 1);
+    });
+    dashboardSurfaces.owners.replaceChildren(...[...owners.entries()]
+      .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+      .slice(0, 10)
+      .map(([owner, count]) => {
+        const row = document.createElement('tr');
+        row.append(createCell(owner), createCell(String(count)));
+        return row;
+      }));
+  }
+
+  if (dashboardSurfaces.quality) {
+    const missingClassifications = initiativeState.filter((initiative) => !initiative.serviceCategory?.trim() || !initiative.pcCategory?.trim() || !initiative.theme?.trim() || !initiative.peopleOutcome?.trim()).length;
+    dashboardSurfaces.quality.replaceChildren(...[
+      ['Missing commissioned date', initiativeState.filter((initiative) => !initiative.commissionedDate).length],
+      ['Missing closure date', initiativeState.filter((initiative) => !initiative.closureDate).length],
+      ['Missing classifications', missingClassifications],
+    ].map(([label, count]) => {
+      const item = document.createElement('div');
+      item.className = 'quality-item';
+      item.append(createCell(String(label)), createCell(String(count)));
+      return item;
+    }));
+  }
+};
+
+const renderDashboardMetrics = () => {
+  const total = initiativeState.length;
+  const active = initiativeState.filter((initiative) => initiative.status === 'Active').length;
+  const planned = initiativeState.filter((initiative) => initiative.status === 'Backlog').length;
+  const onHold = initiativeState.filter((initiative) => initiative.status === 'On-hold').length;
+  const completed = initiativeState.filter((initiative) => initiative.status === 'Completed').length;
+  const completionRate = total === 0 ? 0 : Math.round((completed / total) * 100);
+  dashboardMetrics.total && (dashboardMetrics.total.textContent = String(total));
+  dashboardMetrics.active && (dashboardMetrics.active.textContent = String(active));
+  dashboardMetrics.planned && (dashboardMetrics.planned.textContent = String(planned));
+  dashboardMetrics.onHold && (dashboardMetrics.onHold.textContent = String(onHold));
+  dashboardMetrics.completed && (dashboardMetrics.completed.textContent = String(completed));
+  dashboardMetrics.completionRate && (dashboardMetrics.completionRate.textContent = `${completionRate}%`);
+  dashboardMetrics.focusRate && (dashboardMetrics.focusRate.textContent = `${completionRate}%`);
+  dashboardMetrics.focusCaption && (dashboardMetrics.focusCaption.textContent = 'of loaded initiatives completed');
+  dashboardMetrics.statusCounts.backlog && (dashboardMetrics.statusCounts.backlog.textContent = String(initiativeState.filter((initiative) => initiative.status === 'Backlog').length));
+  dashboardMetrics.statusCounts.active && (dashboardMetrics.statusCounts.active.textContent = String(active));
+  dashboardMetrics.statusCounts.onHold && (dashboardMetrics.statusCounts.onHold.textContent = String(onHold));
+  dashboardMetrics.statusCounts.completed && (dashboardMetrics.statusCounts.completed.textContent = String(completed));
+  dashboardMetrics.statusCounts.cancelled && (dashboardMetrics.statusCounts.cancelled.textContent = String(initiativeState.filter((initiative) => initiative.status === 'Cancelled').length));
+  const statuses: Initiative['status'][] = ['Backlog', 'Active', 'On-hold', 'Completed'];
+  const counts = statuses.map((status) => initiativeState.filter((initiative) => initiative.status === status).length);
+  const maximum = Math.max(...counts, 1);
+  const points = counts.map((count, index) => `${index * 206},${200 - Math.round((count / maximum) * 160)}`);
+  const linePath = `M${points.join(' L')}`;
+  document.querySelector<SVGPathElement>('#activity-chart-line')?.setAttribute('d', linePath);
+  document.querySelector<SVGPathElement>('#activity-chart-area')?.setAttribute('d', `${linePath} L620,220 L0,220 Z`);
+  renderDashboardDetail();
 };
 
 const renderInitiatives = () => {
@@ -303,6 +467,7 @@ const setHistoryState = (state: 'loading' | 'ready' | 'empty' | 'error') => {
 };
 
 const renderDetail = (initiative: Initiative) => {
+  currentDetailInitiative = initiative;
   currentDetailStatus = initiative.status;
   setStatusFormVisibility(false);
   clearStatusFeedback();
@@ -343,11 +508,51 @@ const showList = () => {
 };
 
 const showCreate = () => {
+  createFormMode = 'create';
+  currentDetailInitiative = null;
+  createForm?.reset();
+  clearCreateFeedback();
+  createForm?.querySelector<HTMLInputElement>('[name="initiativeId"]')?.removeAttribute('readonly');
+  createForm?.querySelector<HTMLSelectElement>('[name="status"]')?.removeAttribute('disabled');
+  document.querySelector<HTMLElement>('#initiative-create-title')?.replaceChildren(document.createTextNode('Create an initiative'));
+  document.querySelector<HTMLElement>('#initiative-create-intro')?.replaceChildren(document.createTextNode('Capture the essentials for a clear, connected workplan.'));
+  createSubmitButton?.querySelector<HTMLElement>('[data-submit-label]')?.replaceChildren(document.createTextNode('Save initiative'));
   detailView?.setAttribute('hidden', '');
   listViewElements.forEach((element) => { element.hidden = true; });
   createView?.removeAttribute('hidden');
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Create initiative'));
   createForm?.querySelector<HTMLInputElement>('input, select, textarea')?.focus();
+};
+
+const dateInputValue = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+};
+
+const showEdit = () => {
+  if (!currentDetailInitiative || !createForm) return;
+  createFormMode = 'edit';
+  listViewElements.forEach((element) => { element.hidden = true; });
+  detailView?.setAttribute('hidden', '');
+  createView?.removeAttribute('hidden');
+  document.querySelector<HTMLElement>('#initiative-create-title')?.replaceChildren(document.createTextNode('Edit initiative'));
+  document.querySelector<HTMLElement>('#initiative-create-intro')?.replaceChildren(document.createTextNode('Update the initiative details while keeping status changes in the status workflow.'));
+  createForm.querySelector<HTMLInputElement>('[name="initiativeId"]')!.value = currentDetailInitiative.initiativeId;
+  createForm.querySelector<HTMLInputElement>('[name="initiativeId"]')?.setAttribute('readonly', '');
+  editableInitiativeFields.forEach((fieldName) => {
+    const field = createForm.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(`[name="${fieldName}"]`);
+    if (!field) return;
+    const rawValue = currentDetailInitiative[fieldName as keyof Initiative];
+    const value = rawValue === undefined || rawValue === null ? '' : String(rawValue);
+    field.value = fieldName === 'commissionedDate' || fieldName === 'closureDate'
+      ? (value ? dateInputValue(value) : '')
+      : value;
+  });
+  createForm.querySelector<HTMLSelectElement>('[name="status"]')?.setAttribute('disabled', '');
+  createForm.querySelector<HTMLElement>('[data-submit-label]')?.replaceChildren(document.createTextNode('Save changes'));
+  clearCreateFeedback();
+  document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Edit initiative'));
+  createForm.querySelector<HTMLInputElement>('[name="initiativeName"]')?.focus();
 };
 
 const setSavingState = (isSaving: boolean) => {
@@ -356,7 +561,7 @@ const setSavingState = (isSaving: boolean) => {
   createSubmitButton.setAttribute('aria-busy', String(isSaving));
   createSubmitButton.querySelector('.button-spinner')?.toggleAttribute('hidden', !isSaving);
   const label = createSubmitButton.querySelector<HTMLElement>('[data-submit-label]');
-  if (label) label.textContent = isSaving ? 'Saving initiative...' : 'Save initiative';
+  if (label) label.textContent = isSaving ? (createFormMode === 'edit' ? 'Saving changes...' : 'Saving initiative...') : (createFormMode === 'edit' ? 'Save changes' : 'Save initiative');
 };
 
 const createPayload = (): AppFunctionsSchema['createInitiative']['input'] => {
@@ -388,6 +593,12 @@ const createPayload = (): AppFunctionsSchema['createInitiative']['input'] => {
   return payload;
 };
 
+const updatePayload = (): AppFunctionsSchema['updateInitiative']['input'] => {
+  if (!selectedInitiativeId) throw new Error('The selected Initiative is no longer available.');
+  const { status: _status, initiativeId: _initiativeId, ...editableFields } = createPayload();
+  return { initiativeRecordId: selectedInitiativeId, ...editableFields };
+};
+
 const businessErrorMessage = (errorMessage: string) => {
   const message = errorMessage.toLowerCase();
   if (message.includes('unique') || message.includes('already exists') || message.includes('duplicate')) {
@@ -397,10 +608,10 @@ const businessErrorMessage = (errorMessage: string) => {
     return 'One or more classification values are not recognized. Check the classification fields.';
   }
   if (message.includes('unauthorized') || message.includes('forbidden') || message.includes('not authorized')) {
-    return 'You are not authorized to create an Initiative.';
+    return `You are not authorized to ${createFormMode === 'edit' ? 'edit' : 'create'} an Initiative.`;
   }
   if (message.includes('active role') || message.includes('userrole') || message.includes('role')) {
-    return 'Your account does not have an active role for creating Initiatives.';
+    return `Your account does not have an active role for ${createFormMode === 'edit' ? 'editing' : 'creating'} Initiatives.`;
   }
   if (message.includes('network') || message.includes('timeout') || message.includes('failed to fetch')) {
     return 'The service could not be reached. Check your connection and try again.';
@@ -436,22 +647,7 @@ const showDetail = (initiativeId: string) => {
   window.dispatchEvent(new CustomEvent<string>('rayfin:initiative-selected', { detail: selectedInitiativeId }));
 };
 
-const setModalVisibility = (isVisible: boolean) => {
-  if (!modal) return;
-  modal.hidden = !isVisible;
-  document.body.style.overflow = isVisible ? 'hidden' : '';
-  if (isVisible) modal.querySelector<HTMLInputElement>('input')?.focus();
-};
-
 openModalButton?.addEventListener('click', showCreate);
-closeModalButton?.addEventListener('click', () => setModalVisibility(false));
-cancelModalButton?.addEventListener('click', () => setModalVisibility(false));
-modal?.addEventListener('click', (event) => {
-  if (event.target === modal) setModalVisibility(false);
-});
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && modal && !modal.hidden) setModalVisibility(false);
-});
 
 const clearCreateFeedback = () => {
   createErrors.clear();
@@ -471,7 +667,7 @@ const validateCreateForm = () => {
   createErrors.clear();
   if (!createForm) return createErrors;
   const getValue = (field: CreateField) => String(new FormData(createForm).get(field) ?? '').trim();
-  requiredCreateFields.forEach((field) => {
+  requiredCreateFields.filter((field) => createFormMode === 'create' || field !== 'status').forEach((field) => {
     if (!getValue(field)) createErrors.set(field, `${createFieldLabels[field]} is required.`);
   });
   const initiativeId = getValue('initiativeId');
@@ -533,9 +729,11 @@ createForm?.addEventListener('submit', (event) => {
     return;
   }
   setSavingState(true);
-  window.dispatchEvent(new CustomEvent('rayfin:create-initiative-request', {
-    detail: { payload: createPayload() },
-  }));
+  if (createFormMode === 'edit') {
+    window.dispatchEvent(new CustomEvent('rayfin:update-initiative-request', { detail: { payload: updatePayload() } }));
+  } else {
+    window.dispatchEvent(new CustomEvent('rayfin:create-initiative-request', { detail: { payload: createPayload() } }));
+  }
 });
 
 window.addEventListener('rayfin:create-initiative-result', (event) => {
@@ -556,6 +754,24 @@ window.addEventListener('rayfin:create-initiative-result', (event) => {
   }
   if (detailFeedback) {
     detailFeedback.textContent = confirmation;
+    detailFeedback.removeAttribute('hidden');
+  }
+  showDetail(result.result.id);
+});
+
+window.addEventListener('rayfin:update-initiative-result', (event) => {
+  const result = (event as CustomEvent<
+    | { success: true; result: AppFunctionsSchema['updateInitiative']['output'] }
+    | { success: false; error: { message: string } }
+  >).detail;
+  setSavingState(false);
+  if (result.success === false) {
+    showCreateFailure(result.error.message);
+    return;
+  }
+  if (detailFeedback) {
+    detailFeedback.className = 'operation-feedback operation-feedback-success';
+    detailFeedback.textContent = `Initiative ${result.result.initiativeId} was updated successfully.`;
     detailFeedback.removeAttribute('hidden');
   }
   showDetail(result.result.id);
@@ -651,8 +867,13 @@ createForm?.addEventListener('input', (event) => {
 });
 
 createCancelButtons.forEach((button) => button.addEventListener('click', showList));
+editInitiativeButton?.addEventListener('click', showEdit);
 createResetButton?.addEventListener('click', () => {
-  createForm?.reset();
+  if (createFormMode === 'edit') {
+    showEdit();
+  } else {
+    createForm?.reset();
+  }
   clearCreateFeedback();
 });
 
@@ -668,7 +889,17 @@ const applyFilters = () => {
 
 window.addEventListener('rayfin:initiatives-loaded', (event) => {
   initiativeState = (event as CustomEvent<Initiative[]>).detail;
+  setDashboardMetricsState(initiativeState.length > 0 ? 'ready' : 'empty');
+  renderDashboardMetrics();
   renderInitiatives();
+});
+window.addEventListener('rayfin:initiatives-loading', () => {
+  resetDashboardMetrics();
+  setDashboardMetricsState('loading');
+});
+window.addEventListener('rayfin:initiatives-error', () => {
+  resetDashboardMetrics();
+  setDashboardMetricsState('error');
 });
 
 workplanRows?.addEventListener('click', (event) => {
@@ -695,17 +926,3 @@ filterButtons.forEach((button) => {
 searchInput?.addEventListener('input', applyFilters);
 mobileMenu?.addEventListener('click', () => sidebar?.classList.toggle('open'));
 document.querySelectorAll('.sidebar a').forEach((link) => link.addEventListener('click', () => sidebar?.classList.remove('open')));
-
-newPlanForm?.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const formData = new FormData(newPlanForm);
-  const planName = String(formData.get('name') ?? '');
-  const teamName = String(formData.get('team') ?? '');
-  const row = document.createElement('tr');
-  row.dataset.status = 'Active';
-  row.innerHTML = `<td><div class="workplan-name"><span class="plan-badge coral">NW</span><span><strong>${planName}</strong><small>${teamName}</small></span></div></td><td>Active</td><td>Explore</td><td>Small</td><td>-</td><td>-</td><td>Not saved</td>`;
-  document.querySelector('#workplan-rows')?.prepend(row);
-  newPlanForm.reset();
-  setModalVisibility(false);
-  applyFilters();
-});

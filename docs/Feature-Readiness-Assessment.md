@@ -16,7 +16,7 @@ The assessment is based on the current frontend, data entities, backend function
 
 Authentication is integrated with Microsoft Fabric and Rayfin. The application initializes an authenticated session, provides sign-in and sign-in-again states, displays the signed-in user, and hides the application shell until authentication succeeds. Expired and unauthenticated states are represented in the interface.
 
-The application also validates trusted token information on the server before protected operations. Temporary authentication diagnostics are still present in the frontend and expose session information for troubleshooting.
+The application also validates trusted token information on the server before protected operations. Temporary authentication diagnostics are intentionally retained for later bootstrap troubleshooting.
 
 ### Dependencies
 
@@ -28,10 +28,10 @@ The application also validates trusted token information on the server before pr
 
 ### Remaining Work
 
-- Remove temporary authentication diagnostics before production validation.
 - Complete testing of sign-in, session expiry, sign-out, and re-entry.
 - Confirm the expected user identity details are displayed consistently.
 - Confirm the deployed issuer and audience configuration in the target environment.
+- Remove temporary diagnostics only after bootstrap troubleshooting and the replacement operational process are complete.
 
 ### Testability
 
@@ -43,13 +43,11 @@ Test sign-in, authenticated access, invalid or expired sessions, and session rec
 
 ### Current Status
 
-**Partially Implemented**
+**UAT Ready with Diagnostics Retained**
 
 ### Evidence
 
-The overview screen contains summary cards for active workplans, on-track work, due items, and completed work. It also contains an activity chart, a team-focus panel, navigation, and a recent-workplans table.
-
-The initiative table is loaded from the Rayfin Data API and supports loading, empty, and error states. The displayed metric cards and chart values are currently static screen content rather than being calculated from live records.
+The overview screen contains live summary cards for Active, On hold, Completed, and Completion rate. The status chart and portfolio health panel are calculated from the loaded Initiative records. The initiative table supports loading, empty, and error states.
 
 ### Dependencies
 
@@ -61,29 +59,26 @@ The initiative table is loaded from the Rayfin Data API and supports loading, em
 
 ### Remaining Work
 
-- Connect summary cards and charts to live data.
 - Define and verify metric calculations with the Product Owner.
 - Confirm dashboard access and data visibility by user role.
-- Add loading and error handling for dashboard metrics.
-- Remove or replace placeholder dates and static trend values.
+- Replace the fixed introductory date with a current or data-derived value.
+- Add historical trend calculations if required by the agreed dashboard definition.
 
 ### Testability
 
 **Yes**
 
-Test page loading, initiative loading, empty states, error handling, search, and status filters. Live metric accuracy cannot be fully validated until the metrics are connected to live data.
+Test page loading, initiative loading, empty states, error handling, search, status filters, and live metric accuracy against an approved UAT dataset.
 
 ## Workplans
 
 ### Current Status
 
-**Partially Implemented**
+**UAT Ready for Initiative-Based Workplans**
 
 ### Evidence
 
-The current screen displays recent workplans using Initiative records. Users can search the displayed initiatives and filter them by status. The list shows initiative name, status, stage, scale, business owner, lead, and last update date.
-
-The interface includes a View all link and workplan navigation, but these currently point to page anchors rather than separate implemented routes. The visible New workplan form creates a temporary row in the browser and labels it “Not saved”; it does not persist a Workplan or Initiative record.
+The interface presents Workplans as the Initiative list, with search, status filters, detail navigation, persistent create, edit, status change, and refresh behaviour. The former browser-only New workplan row path has been removed. Workplan navigation remains an in-page view because Workplan has not been established as a separate entity.
 
 ### Dependencies
 
@@ -95,30 +90,25 @@ The interface includes a View all link and workplan navigation, but these curren
 
 ### Remaining Work
 
-- Define whether Workplan is a separate business entity or a presentation of Initiatives.
-- Connect the create form to the approved persistent create workflow.
-- Add a workplan list or dedicated workplan route.
-- Add workplan detail views.
 - Confirm search and filter behaviour against the full approved data set.
-- Replace temporary browser-only creation with saved records and clear success/error feedback.
+- Add a dedicated route only if Workplan is approved as a separate presentation or entity.
+- Confirm whether a separate Workplan entity is required beyond the Initiative presentation.
 
 ### Testability
 
 **Yes**
 
-Test viewing, search, filters, loading, empty states, and responsive navigation with existing records. Persistent creation and editing require the relevant authorization and backend data path.
+Test viewing, search, filters, loading, empty states, responsive navigation, and persistent creation with existing records and approved authorization.
 
 ## Initiatives
 
 ### Current Status
 
-**Partially Implemented**
+**UAT Ready for Core Initiative Workflow**
 
 ### Evidence
 
-The data model defines Initiative records with identifiers, status, type, stage, scale, ownership fields, classifications, descriptions, benefits, dates, and audit fields.
-
-Backend Functions exist for creating and updating initiatives, validating initiative identifiers and classifications, and enforcing authorization and ownership rules. The frontend currently reads and displays initiative summaries but does not provide a complete initiative detail, create, or edit workflow. The New workplan form is a browser-only placeholder rather than a persistent Initiative creation screen.
+The data model and backend Functions support Initiative validation, creation, updating, status changes, authorization, and audit fields. The frontend supports Initiative list, detail, create, edit, status history, validation feedback, save states, refresh, and retry behaviour. The persistent Initiative form is the only creation path.
 
 ### Dependencies
 
@@ -131,30 +121,25 @@ Backend Functions exist for creating and updating initiatives, validating initia
 
 ### Remaining Work
 
-- Build a complete initiative create form using the backend Function contract.
-- Build initiative detail and edit views.
-- Connect save actions to `createInitiative` and `updateInitiative`.
-- Display field validation messages and save failures.
 - Confirm ownership and role behaviour with approved test users.
-- Add refresh and retry behaviour after successful mutations.
+- Confirm action visibility and denial messaging for Viewer and unassigned Initiative Owner accounts.
+- Execute the Initiative create, edit, and refresh scenarios in the UAT environment.
 
 ### Testability
 
 **Yes**
 
-Backend validation and authorization can be tested with suitable fixtures and authorized test identities. End-to-end create and edit testing is only partially testable through the current UI and may require administrator provisioning and Initiative Owner records.
+Backend validation and authorization can be tested with suitable fixtures and authorized test identities. End-to-end create and edit testing is ready for approved users, with role-specific cases dependent on administrator provisioning and role records.
 
 ## Status Updates
 
 ### Current Status
 
-**Partially Implemented**
+**UAT Ready for Core Status Workflow**
 
 ### Evidence
 
-The backend provides a status-change Function with valid status values, no-op handling, authorization checks, Initiative updates, and creation of a StatusHistory record containing the previous status, new status, time, and actor details.
-
-The frontend does not currently expose a complete status-update control or status-history view. Status changes can therefore be validated through backend tests and controlled function calls, but not through a complete business-user screen.
+The backend provides valid status changes, no-op handling, authorization checks, Initiative updates, and append-only StatusHistory records. The frontend exposes the dedicated status workflow, captures reason and notes, handles no-op and failure states, refreshes the Initiative, and displays StatusHistory entries.
 
 ### Dependencies
 
@@ -166,18 +151,14 @@ The frontend does not currently expose a complete status-update control or statu
 
 ### Remaining Work
 
-- Add a user-facing status update control.
-- Display valid status choices and transition messages.
-- Add reason and notes capture where required.
-- Add status history to initiative details.
-- Provide clear handling for no-op, invalid, unauthorized, and failed updates.
-- Validate actor and audit information in the user interface and test evidence.
+- Confirm valid and invalid transition behaviour with approved role-specific UAT users.
+- Validate actor and audit information in the deployed user interface and test evidence.
 
 ### Testability
 
 **Yes**
 
-Backend status transitions, invalid transitions, authorization, no-op behaviour, and audit history can be tested with controlled data. Full business-user testing is blocked by the missing frontend workflow and, for role-specific cases, administrator provisioning.
+Backend and frontend status behaviour can be tested with controlled data. Role-specific business testing remains dependent on approved role records and administrator provisioning.
 
 ## Reporting
 
@@ -343,24 +324,22 @@ The backend tests cover append-only status history and complete history rows. Th
 
 **Yes**
 
-Backend status-history creation and append-only behaviour can be tested today with controlled data. End-to-end user testing is limited until the status update UI and administrator-dependent authorization setup are available.
+Backend status-history creation and append-only behaviour can be tested today with controlled data. End-to-end user testing is ready for approved users, with role-specific cases dependent on administrator provisioning.
 
 # Recommended Development Backlog
 
-The following backlog is ordered by value while administrator provisioning is pending.
+The following backlog is ordered by value while administrator provisioning is pending. Initiative CRUD, status history, persistent creation, and live dashboard summaries are now implemented and move into UAT preparation.
 
-1. **Complete authentication hardening and cleanup.** Remove temporary authentication diagnostics, confirm session expiry behaviour, and verify deployment configuration. This protects all later testing and avoids exposing sensitive session details.
-2. **Finish the Initiative user journey.** Build initiative detail, create, edit, and save screens using the existing backend Functions and validation contracts.
-3. **Finish Status Updates in the user interface.** Add status controls, valid transition handling, reasons and notes, errors, and status-history display.
-4. **Replace placeholder Workplan creation.** Connect the New workplan experience to persistent backend data and define the relationship between workplans and initiatives.
-5. **Connect Dashboard metrics to live data.** Replace static values and charts with agreed calculations, live queries, loading states, and error handling.
-6. **Create initiative and status UAT data.** Prepare approved test records and test users so business workflows can be validated as soon as access is available.
-7. **Provision the first Portfolio Administrator.** Complete the platform-owned administrative provisioning step and verify the resulting access through the read-only diagnostic function.
-8. **Remove temporary bootstrap and diagnostic utilities.** Retire the bootstrap, repair, and temporary diagnostic paths after successful provisioning and retain only approved operational tooling.
-9. **Implement protected Role Management.** Add audited administrator-only role and ownership administration with self-elevation protection.
-10. **Implement User Administration.** Add protected user lookup, active-state management, and access-lifecycle controls.
-11. **Define and implement Reporting.** Agree measures, build report screens or Fabric reports, add filters and export where required, and reconcile totals.
-12. **Implement Notifications.** Agree notification requirements and build the selected in-app or external delivery workflow.
-13. **Expand Audit History.** Add user-facing history views and confirm audit coverage, retention, privacy, and reporting requirements across all mutation paths.
+1. **Prepare UAT data and test users.** Create approved Initiative records covering each status and ownership scenario, with representative Viewer and Initiative Owner accounts where available.
+2. **Execute the core UAT pack.** Run authentication, list, search, filters, detail, create, edit, validation, status, history, refresh, and responsive navigation scenarios.
+3. **Verify dashboard measures.** Agree the live metric definitions with the Product Owner and reconcile displayed counts against the UAT dataset.
+4. **Complete authentication hardening when approved.** Confirm session expiry, sign-out, re-entry, and deployment configuration. Temporary diagnostics remain intentionally enabled for bootstrap troubleshooting.
+5. **Provision the first Portfolio Administrator.** Complete the platform-owned administrative provisioning step and verify the resulting access through the read-only diagnostic function.
+6. **Remove temporary bootstrap and diagnostic utilities after provisioning.** Retire only after the approved replacement operational process is verified.
+7. **Implement protected Role Management.** Add audited administrator-only role and ownership administration with self-elevation protection.
+8. **Implement User Administration.** Add protected user lookup, active-state management, and access-lifecycle controls.
+9. **Define and implement Reporting.** Agree measures, build report screens or Fabric reports, add filters and export where required, and reconcile totals.
+10. **Implement Notifications.** Agree notification requirements and build the selected in-app or external delivery workflow.
+11. **Expand Audit History.** Add user-facing history views and confirm audit coverage, retention, privacy, and reporting requirements across all mutation paths.
 
 This backlog allows productive work to continue immediately while keeping administrator-dependent validation and security-sensitive changes controlled.
