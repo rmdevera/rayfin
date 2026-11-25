@@ -12,6 +12,21 @@ const detailView = document.querySelector<HTMLElement>('#initiative-detail');
 const detailState = document.querySelector<HTMLElement>('#initiative-detail-state');
 const detailBackButton = document.querySelector<HTMLButtonElement>('[data-back-to-list]');
 const createView = document.querySelector<HTMLElement>('#initiative-create');
+const adminView = document.querySelector<HTMLElement>('#employee-role-admin');
+const userRoleView = document.querySelector<HTMLElement>('#user-role-admin');
+const adminState = document.querySelector<HTMLElement>('#employee-role-state');
+const adminRows = document.querySelector<HTMLTableSectionElement>('#employee-role-rows');
+const adminForm = document.querySelector<HTMLFormElement>('#employee-role-form');
+const adminFeedback = document.querySelector<HTMLElement>('#employee-role-feedback');
+const adminNavButton = document.querySelector<HTMLButtonElement>('[data-open-employee-role-admin]');
+const adminBackButton = document.querySelector<HTMLButtonElement>('[data-back-to-overview]');
+const userRoleLoadingState = document.querySelector<HTMLElement>('#user-role-state');
+const userRoleRows = document.querySelector<HTMLTableSectionElement>('#user-role-rows');
+const userRoleForm = document.querySelector<HTMLFormElement>('#user-role-form');
+const userRoleFeedback = document.querySelector<HTMLElement>('#user-role-feedback');
+const userRoleSearch = document.querySelector<HTMLInputElement>('#user-role-search');
+const userRoleNavButton = document.querySelector<HTMLButtonElement>('[data-open-user-role-admin]');
+const userRoleBackButton = document.querySelector<HTMLButtonElement>('[data-back-to-overview-user-role]');
 const createForm = document.querySelector<HTMLFormElement>('#initiative-create-form');
 const createCancelButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-cancel-create]')];
 const createResetButton = document.querySelector<HTMLButtonElement>('[data-reset-create]');
@@ -62,6 +77,10 @@ let selectedFilter = 'All';
 let currentDetailStatus: Initiative['status'] | null = null;
 let currentDetailInitiative: Initiative | null = null;
 let createFormMode: 'create' | 'edit' = 'create';
+type EmployeeRole = AppFunctionsSchema['listEmployeeRoles']['output'][number];
+let employeeRoleState: EmployeeRole[] = [];
+type UserRole = AppFunctionsSchema['listUserRoles']['output'][number];
+let userRoleState: UserRole[] = [];
 
 type CreateField =
   | 'initiativeId'
@@ -83,7 +102,10 @@ type CreateField =
   | 'changeDescription'
   | 'expectedBenefits';
 
-const requiredCreateFields: CreateField[] = ['initiativeId', 'initiativeName', 'status', 'type', 'currentStage'];
+const requiredCreateFields: CreateField[] = [
+  'initiativeId', 'initiativeName', 'status', 'type', 'currentStage', 'changeScale',
+  'serviceCategory', 'pcCategory', 'theme', 'peopleOutcome',
+];
 const editableInitiativeFields: CreateField[] = [
   'initiativeName', 'type', 'currentStage', 'changeScale', 'businessOwner', 'lead',
   'serviceCategory', 'pcCategory', 'theme', 'peopleOutcome', 'commissionedDate', 'closureDate',
@@ -500,11 +522,30 @@ const showList = () => {
   selectedInitiativeId = null;
   detailView?.setAttribute('hidden', '');
   createView?.setAttribute('hidden', '');
+  adminView?.setAttribute('hidden', '');
+  userRoleView?.setAttribute('hidden', '');
   listViewElements.forEach((element) => { element.hidden = false; });
   detailFeedback?.setAttribute('hidden', '');
   setStatusFormVisibility(false);
   clearStatusFeedback();
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Overview'));
+};
+
+const showEmployeeRoleAdmin = () => {
+  listViewElements.forEach((element) => { element.hidden = true; });
+  detailView?.setAttribute('hidden', '');
+  createView?.setAttribute('hidden', '');
+  adminView?.removeAttribute('hidden');
+  document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Employee roles'));
+};
+
+const showUserRoleAdmin = () => {
+  listViewElements.forEach((element) => { element.hidden = true; });
+  detailView?.setAttribute('hidden', '');
+  createView?.setAttribute('hidden', '');
+  adminView?.setAttribute('hidden', '');
+  userRoleView?.removeAttribute('hidden');
+  document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('User roles'));
 };
 
 const showCreate = () => {
@@ -900,6 +941,140 @@ window.addEventListener('rayfin:initiatives-loading', () => {
 window.addEventListener('rayfin:initiatives-error', () => {
   resetDashboardMetrics();
   setDashboardMetricsState('error');
+});
+
+const renderEmployeeRoles = () => {
+  if (!adminRows) return;
+  adminRows.replaceChildren(...employeeRoleState.map((employeeRole) => {
+    const row = document.createElement('tr');
+    row.append(createCell(employeeRole.email), createCell(employeeRole.role), createCell(formatDate(employeeRole.updatedAt)));
+    const actionCell = document.createElement('td');
+    if (employeeRole.role !== 'system-admin') {
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.className = 'text-button';
+      revoke.dataset.employeeRoleId = employeeRole.id;
+      revoke.textContent = 'Revoke';
+      actionCell.append(revoke);
+    } else {
+      actionCell.textContent = 'SQL only';
+    }
+    row.append(actionCell);
+    return row;
+  }));
+};
+
+const renderUserRoles = () => {
+  if (!userRoleRows) return;
+  const query = userRoleSearch?.value.toLowerCase().trim() ?? '';
+  userRoleRows.replaceChildren(...userRoleState
+    .filter((userRole) => userRole.email.toLowerCase().includes(query))
+    .map((userRole) => {
+      const row = document.createElement('tr');
+      row.append(createCell(userRole.email), createCell(userRole.role), createCell(formatDate(userRole.updatedAt)));
+      const actionCell = document.createElement('td');
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.className = 'text-button';
+      revoke.dataset.userRoleId = userRole.id;
+      revoke.dataset.userRoleLabel = `${userRole.email} as ${userRole.role}`;
+      revoke.textContent = 'Revoke';
+      actionCell.append(revoke);
+      row.append(actionCell);
+      return row;
+    }));
+};
+
+window.addEventListener('rayfin:employee-roles-loading', () => {
+  if (!adminState) return;
+  adminState.hidden = false;
+  adminState.textContent = 'Loading employee roles...';
+});
+window.addEventListener('rayfin:employee-roles-loaded', (event) => {
+  employeeRoleState = (event as CustomEvent<EmployeeRole[]>).detail;
+  if (adminState) adminState.hidden = true;
+  adminNavButton?.removeAttribute('hidden');
+  renderEmployeeRoles();
+});
+window.addEventListener('rayfin:employee-roles-error', () => {
+  adminNavButton?.setAttribute('hidden', '');
+  if (adminState) adminState.hidden = true;
+});
+window.addEventListener('rayfin:user-roles-loading', () => {
+  if (!userRoleLoadingState) return;
+  userRoleLoadingState.hidden = false;
+  userRoleLoadingState.textContent = 'Loading UserRole assignments...';
+});
+window.addEventListener('rayfin:user-roles-loaded', (event) => {
+  userRoleState = (event as CustomEvent<UserRole[]>).detail;
+  if (userRoleLoadingState) userRoleLoadingState.hidden = true;
+  userRoleNavButton?.removeAttribute('hidden');
+  renderUserRoles();
+});
+window.addEventListener('rayfin:user-roles-error', () => {
+  userRoleNavButton?.setAttribute('hidden', '');
+  if (userRoleLoadingState) userRoleLoadingState.hidden = true;
+});
+adminNavButton?.addEventListener('click', showEmployeeRoleAdmin);
+adminBackButton?.addEventListener('click', showList);
+userRoleNavButton?.addEventListener('click', showUserRoleAdmin);
+userRoleBackButton?.addEventListener('click', showList);
+adminRows?.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-employee-role-id]');
+  if (button?.dataset.employeeRoleId) {
+    window.dispatchEvent(new CustomEvent('rayfin:employee-role-revoke-request', { detail: { employeeRoleRecordId: button.dataset.employeeRoleId } }));
+  }
+});
+adminForm?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const data = new FormData(adminForm);
+  const email = String(data.get('email') ?? '').trim();
+  const role = String(data.get('role') ?? '').trim();
+  if (!email || !role || role.toLowerCase() === 'system-admin') {
+    if (adminFeedback) {
+      adminFeedback.textContent = role.toLowerCase() === 'system-admin'
+        ? 'system-admin can only be granted through the approved SQL administration process.'
+        : 'Email and role are required.';
+      adminFeedback.removeAttribute('hidden');
+    }
+    return;
+  }
+  window.dispatchEvent(new CustomEvent('rayfin:employee-role-grant-request', { detail: { email, role } }));
+  adminForm.reset();
+});
+userRoleRows?.addEventListener('click', (event) => {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-user-role-id]');
+  if (button?.dataset.userRoleId && window.confirm(`Revoke ${button.dataset.userRoleLabel ?? 'this UserRole assignment'}?`)) {
+    window.dispatchEvent(new CustomEvent('rayfin:user-role-revoke-request', { detail: { userRoleRecordId: button.dataset.userRoleId } }));
+  }
+});
+userRoleSearch?.addEventListener('input', renderUserRoles);
+userRoleForm?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const data = new FormData(userRoleForm);
+  const email = String(data.get('email') ?? '').trim();
+  const role = String(data.get('role') ?? '').trim() as UserRole['role'];
+  if (!email || !role) {
+    if (userRoleFeedback) {
+      userRoleFeedback.textContent = 'Email and role are required.';
+      userRoleFeedback.removeAttribute('hidden');
+    }
+    return;
+  }
+  window.dispatchEvent(new CustomEvent('rayfin:user-role-grant-request', { detail: { email, role } }));
+  userRoleForm.reset();
+});
+window.addEventListener('rayfin:employee-role-result', (event) => {
+  const result = (event as CustomEvent<{ success: boolean; error?: { message: string } }>).detail;
+  if (!adminFeedback) return;
+  adminFeedback.textContent = result.success ? 'Employee role updated.' : result.error?.message ?? 'Employee role update failed.';
+  adminFeedback.removeAttribute('hidden');
+});
+window.addEventListener('rayfin:user-role-result', (event) => {
+  const result = (event as CustomEvent<{ success: boolean; error?: { message: string } }>).detail;
+  if (!userRoleFeedback) return;
+  userRoleFeedback.textContent = result.success ? 'UserRole assignment updated.' : result.error?.message ?? 'UserRole update failed.';
+  userRoleFeedback.removeAttribute('hidden');
 });
 
 workplanRows?.addEventListener('click', (event) => {

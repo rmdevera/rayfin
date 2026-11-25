@@ -87,6 +87,8 @@ function printSkipped(step, reason) {
 	console.log(`\n[${step}] skipped: ${reason}`);
 }
 
+const invokeObjectInputFunction = (functionClient, input) => functionClient.invoke({ input });
+
 async function main() {
 	const accessToken = requiredEnvironment('RAYFIN_ACCESS_TOKEN');
 	const configuration = await getClientConfiguration();
@@ -132,19 +134,19 @@ async function main() {
 	await invokeStep(
 		'validate Initiative identifier',
 		{ initiativeId },
-		() => functions.validateInitiativeIdentifier.invoke({ initiativeId }),
+		() => invokeObjectInputFunction(functions.validateInitiativeIdentifier, { initiativeId }),
 	);
 
 	await invokeStep(
 		'validate Initiative classification',
 		classification,
-		() => functions.validateInitiativeClassification.invoke(classification),
+		() => invokeObjectInputFunction(functions.validateInitiativeClassification, classification),
 	);
 
 	const createAuthorization = await invokeStep(
 		'authorize Initiative create',
 		{ resource: 'Initiative', action: 'Create' },
-		() => functions.authorizeMvpAction.invoke({ resource: 'Initiative', action: 'Create' }),
+		() => invokeObjectInputFunction(functions.authorizeMvpAction, { resource: 'Initiative', action: 'Create' }),
 	);
 
 	let createdInitiative = null;
@@ -154,7 +156,7 @@ async function main() {
 		createdInitiative = await invokeStep(
 			'create Initiative',
 			createPayload,
-			() => functions.createInitiative.invoke(createPayload),
+			() => invokeObjectInputFunction(functions.createInitiative, createPayload),
 		);
 	} else {
 		printSkipped('create Initiative', 'create authorization did not succeed');
@@ -168,13 +170,13 @@ async function main() {
 		const updateAuthorization = await invokeStep(
 			'authorize Initiative status change',
 			{ resource: 'Initiative', action: 'Update', initiative_id: initiativeRecordId },
-			() => functions.authorizeMvpAction.invoke({ resource: 'Initiative', action: 'Update', initiative_id: initiativeRecordId }),
+			() => invokeObjectInputFunction(functions.authorizeMvpAction, { resource: 'Initiative', action: 'Update', initiative_id: initiativeRecordId }),
 		);
 		if (updateAuthorization) {
 			await invokeStep(
 				'change Initiative status',
 				{ initiativeRecordId, newStatus },
-				() => functions.changeInitiativeStatus.invoke({ initiativeRecordId, newStatus }),
+				() => invokeObjectInputFunction(functions.changeInitiativeStatus, { initiativeRecordId, newStatus }),
 			);
 		} else {
 			printSkipped('change Initiative status', 'status-change authorization did not succeed');

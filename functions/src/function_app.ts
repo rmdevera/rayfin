@@ -91,6 +91,8 @@ type IdentifierDataSchema = {
 	MonthlyUpdate: MonthlyUpdateRecord;
 	StatusHistory: StatusHistoryRecord;
 	UserRole: UserRoleRecord;
+	UserRoleChangeHistory: UserRoleChangeHistoryRecord;
+	EmployeeRole: EmployeeRoleRecord;
 	InitiativeAssignment: InitiativeAssignmentRecord;
 	AuthorizationBootstrap: AuthorizationBootstrapRecord;
 };
@@ -98,6 +100,28 @@ type IdentifierDataSchema = {
 type UserRoleRecord = IdentifierRecord & {
 	email: string;
 	role: AuthorizationRole;
+	active: boolean;
+	principalId?: string;
+	displayName?: string;
+	createdAt: Date;
+	updatedAt: Date;
+	createdBy: string;
+	updatedBy: string;
+};
+type UserRoleChangeHistoryRecord = IdentifierRecord & {
+	targetEmail: string;
+	targetRole: AuthorizationRole;
+	operation: 'grant' | 'reactivate' | 'revoke';
+	actorEmail: string;
+	actorPrincipalId: string;
+	actorEmployeeRole: string;
+	timestamp: Date;
+	previousActive: boolean;
+	newActive: boolean;
+};
+type EmployeeRoleRecord = IdentifierRecord & {
+	email: string;
+	role: string;
 	active: boolean;
 	principalId?: string;
 	displayName?: string;
@@ -189,6 +213,7 @@ type MonthlyUpdateValidationResult = {
 };
 
 type AuthorizationRole = 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer';
+type EscalatedRole = string;
 type AuthorizationResource =
 	| 'Initiative'
 	| 'ExternalInitiative'
@@ -515,24 +540,40 @@ async function getCallerAuthorization(context: RayfinContext<IdentifierDataSchem
 	displayName?: string;
 	upn?: string;
 	roles: Set<AuthorizationRole>;
+	escalatedRoles: Set<EscalatedRole>;
 	}> {
 	const identity = validateAuthenticatedToken(context);
 	const { email, principalId, displayName, upn } = identity;
 	const data = context.getDataClient();
-	const roleRows = await data.UserRole.where({ email: { eq: email }, active: { eq: true } }).execute();
+	const roleRows = (await data.UserRole
+		.select(['email', 'role', 'active'])
+		.first(1000)
+		.execute())
+		.filter((row) => row.active && typeof row.email === 'string' && normalizeEmployeeRoleEmail(row.email) === email);
+	const employeeRoleRows = data.EmployeeRole
+		? (await data.EmployeeRole
+			.select(['email', 'role', 'active'])
+			.first(1000)
+			.execute())
+			.filter((row) => row.active && typeof row.email === 'string' && normalizeEmployeeRoleEmail(row.email) === email)
+		: [];
 
 	const roles = new Set<AuthorizationRole>();
+	const escalatedRoles = new Set<EscalatedRole>();
 	for (const row of roleRows) {
 		if (row.active && (row.role === 'Portfolio Administrator' || row.role === 'Initiative Owner' || row.role === 'Viewer')) {
 			roles.add(row.role);
 		}
 	}
+	for (const row of employeeRoleRows) {
+		if (row.active && typeof row.role === 'string' && row.role.trim()) escalatedRoles.add(row.role.trim().toLowerCase());
+	}
 
-	if (roles.size === 0) {
+	if (roles.size === 0 && escalatedRoles.size === 0) {
 		reject('No active application role is assigned to the authenticated email.');
 	}
 
-return { email, principalId, displayName, upn, roles };
+return { email, principalId, displayName, upn, roles, escalatedRoles };
 }
 
 const bootstrapAdministratorEmail = 'raymond.devera@corrections.govt.nz';
@@ -700,7 +741,67 @@ type AuthorizedWrite = {
 	displayName?: string;
 	upn?: string;
 	roles: Set<AuthorizationRole>;
+	escalatedRoles: Set<EscalatedRole>;
 };
+
+type EmployeeRoleGrantInput = { email: string; role: string };
+type EmployeeRoleRevokeInput = { employeeRoleRecordId: string };
+type UserRoleGrantInput = { email: string; role: AuthorizationRole };
+type UserRoleRevokeInput = { userRoleRecordId: string };
+
+function normalizeEmployeeRoleEmail(email: string): string {
+	const normalized = email.trim().toLowerCase();
+	if (!normalized || !normalized.includes('@') || normalized.length > 320) reject('email must be a valid email address.');
+	return normalized;
+}
+
+function normalizeEmployeeRoleName(role: string): string {
+	const normalized = role.trim().toLowerCase();
+	if (!normalized || normalized.length > 100 || !/^[a-z][a-z0-9-]*$/.test(normalized)) reject('role must use lowercase letters, numbers, and hyphens.');
+	if (normalized === 'system-admin') reject('system-admin may only be granted through the approved SQL administration process.');
+	return normalized;
+}
+
+async function authorizeEmployeeRoleAdministration(context: RayfinContext<IdentifierDataSchema>): Promise<AuthorizedWrite> {
+	const caller = await getCallerAuthorization(context);
+	if (!caller.escalatedRoles.has('business-admin') && !caller.escalatedRoles.has('system-admin')) {
+		reject('Employee role administration requires business-admin or system-admin.');
+	}
+	return caller;
+}
+
+async function authorizeUserRoleAdministration(
+	context: RayfinContext<IdentifierDataSchema>,
+	operation: 'list' | 'mutate',
+): Promise<AuthorizedWrite> {
+	const caller = await getCallerAuthorization(context);
+	if (operation === 'mutate' && !caller.escalatedRoles.has('system-admin')) {
+		reject('UserRole grants and revocations require system-admin.');
+	}
+	if (operation === 'list' && !caller.escalatedRoles.has('business-admin') && !caller.escalatedRoles.has('system-admin')) {
+		reject('UserRole administration requires business-admin or system-admin.');
+	}
+	return caller;
+}
+
+function normalizeUserRoleName(role: string): AuthorizationRole {
+	if (role === 'Portfolio Administrator' || role === 'Initiative Owner' || role === 'Viewer') return role;
+	reject('role must be Portfolio Administrator, Initiative Owner, or Viewer.');
+}
+
+async function writeUserRoleChangeHistory(
+	context: RayfinContext<IdentifierDataSchema>,
+	caller: AuthorizedWrite,
+	change: Omit<UserRoleChangeHistoryRecord, 'id' | 'actorEmail' | 'actorPrincipalId' | 'actorEmployeeRole' | 'timestamp'>,
+): Promise<void> {
+	await context.getDataClient().UserRoleChangeHistory.create({
+		...change,
+		actorEmail: caller.email,
+		actorPrincipalId: caller.principalId ?? caller.email,
+		actorEmployeeRole: caller.escalatedRoles.has('system-admin') ? 'system-admin' : 'business-admin',
+		timestamp: new Date(),
+	});
+}
 
 async function authorizeWrite(
 	context: RayfinContext<IdentifierDataSchema>,
@@ -751,6 +852,143 @@ function normalizeInitiativeClassification(input: {
 		}),
 		peopleOutcome: normalizeLookupValue(input.peopleOutcome, 'peopleOutcome', peopleOutcomes),
 	};
+}
+
+const initiativeEditableFields = [
+	'initiativeName',
+	'type',
+	'currentStage',
+	'changeScale',
+	'serviceCategory',
+	'pcCategory',
+	'theme',
+	'peopleOutcome',
+	'commissionedDate',
+	'closureDate',
+	'businessOwner',
+	'lead',
+	'description',
+	'problemOpportunity',
+	'changeDescription',
+	'expectedBenefits',
+] as const;
+
+const initiativeRequiredFields = [
+	'initiativeName',
+	'status',
+	'type',
+	'currentStage',
+	'changeScale',
+	'serviceCategory',
+	'pcCategory',
+	'theme',
+	'peopleOutcome',
+] as const;
+
+const initiativeEnumFields = {
+	status: initiativeStatuses,
+	type: ['Change Initiative', 'Service Uplift'] as const,
+	currentStage: lifecycleStages,
+	changeScale: ['Small', 'Medium', 'Large'] as const,
+} as const;
+
+function validationError(code: string, field: string, detail: string): never {
+	reject(`VALIDATION_${code}:${field}:${detail}`);
+}
+
+function hasOwnProperty(input: object, field: PropertyKey): boolean {
+	return Object.prototype.hasOwnProperty.call(input, field);
+}
+
+function validateInitiativeInput(
+	input: Partial<InitiativeFields>,
+	options: { requireIdentifier: boolean },
+): Pick<InitiativeRecord, 'serviceCategory' | 'pcCategory' | 'theme' | 'peopleOutcome'> {
+	const values = input as Record<string, unknown>;
+	if (options.requireIdentifier && (!hasOwnProperty(values, 'initiativeId') || typeof values.initiativeId !== 'string' || !values.initiativeId.trim())) {
+		validationError('REQUIRED', 'initiativeId', 'is required');
+	}
+	if (typeof values.initiativeId === 'string' && !/^PRJ-\d{3}$/.test(values.initiativeId)) {
+		validationError('FORMAT', 'initiativeId', 'must match PRJ-###');
+	}
+
+	for (const field of initiativeRequiredFields) {
+		if (typeof values[field] !== 'string' || !values[field].trim()) {
+			validationError('REQUIRED', field, 'is required');
+		}
+	}
+
+	for (const [field, approvedValues] of Object.entries(initiativeEnumFields)) {
+		const value = values[field];
+		if (typeof value !== 'string' || !approvedValues.includes(value as never)) {
+			validationError('ENUM', field, 'is not an approved value');
+		}
+	}
+
+	for (const field of ['commissionedDate', 'closureDate'] as const) {
+		const value = values[field];
+		if (value !== undefined && value !== null) {
+			const timestamp = value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : Number.NaN;
+			if (!Number.isFinite(timestamp)) validationError('DATE', field, 'must be a valid date');
+		}
+	}
+
+	const commissionedDate = values.commissionedDate;
+	const closureDate = values.closureDate;
+	const commissionedTimestamp = commissionedDate instanceof Date
+		? commissionedDate.getTime()
+		: typeof commissionedDate === 'string' ? Date.parse(commissionedDate) : undefined;
+	const closureTimestamp = closureDate instanceof Date
+		? closureDate.getTime()
+		: typeof closureDate === 'string' ? Date.parse(closureDate) : undefined;
+	if (commissionedTimestamp !== undefined && closureTimestamp !== undefined && closureTimestamp < commissionedTimestamp) {
+		validationError('DATE_ORDER', 'closureDate', 'must not be before commissionedDate');
+	}
+
+	const classificationInput = {
+		serviceCategory: values.serviceCategory as string,
+		pcCategory: values.pcCategory as string,
+		theme: values.theme as string,
+		peopleOutcome: values.peopleOutcome as string,
+	};
+	const classificationChecks = [
+		['serviceCategory', serviceCategories, { 'enable an positive workplace': 'Enable a Positive Workplace' }],
+		['pcCategory', pcCategories, {}],
+		['theme', themes, {
+			'clear, connected and effective p&c services': 'Clear, Connected & Effective Services',
+			'fair, equitable and sustainable employment conditions.': 'Fair, Equitable and Sustainable Employment Conditions',
+			'safe, positive and respectful workplaces': 'Safe, Positive & Respectful Workplaces',
+			'workforce, mobility, progression and talent': 'Workforce, Mobility, Progression & Talent',
+			'capability and leadership development': 'Capability & Leadership Development',
+			'capability and leadership development (also teal)': 'Capability & Leadership Development',
+		}],
+		['peopleOutcome', peopleOutcomes, {}],
+	] as const;
+	for (const [field, approvedValues, knownVariants] of classificationChecks) {
+		const normalized = classificationInput[field as keyof typeof classificationInput].trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+		if (!(knownVariants as Record<string, string>)[normalized] && !approvedValues.some((value) => value.toLocaleLowerCase() === normalized)) {
+			validationError('CLASSIFICATION', field, 'must be an approved value');
+		}
+	}
+	return normalizeInitiativeClassification(classificationInput);
+}
+
+function rejectImmutableInitiativeFields(input: InitiativeUpdateInput): void {
+	const values = input as unknown as Record<string, unknown>;
+	for (const field of ['id', 'initiativeId', 'createdAt', 'createdBy', 'status']) {
+		if (hasOwnProperty(values, field)) {
+			validationError('IMMUTABLE', field, 'cannot be updated through updateInitiative');
+		}
+	}
+}
+
+function getEditableInitiativeData(input: InitiativeUpdateInput): Partial<InitiativeFields> {
+	const values = input as unknown as Record<string, unknown>;
+	return Object.fromEntries(
+		initiativeEditableFields
+			.filter((field) => hasOwnProperty(values, field))
+			.map((field) => [field, values[field]]),
+	) as Partial<InitiativeFields>;
 }
 
 async function validateDependencyInput(
@@ -834,13 +1072,173 @@ udf.func(
 );
 
 udf.func(
+	'listEmployeeRoles',
+	async (context: RayfinContext<IdentifierDataSchema>): Promise<EmployeeRoleRecord[]> => {
+		await authorizeEmployeeRoleAdministration(context);
+		return context.getDataClient().EmployeeRole
+			.select(['id', 'email', 'role', 'active', 'principalId', 'displayName', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
+			.where({ active: { eq: true } })
+			.execute();
+	},
+	[],
+);
+
+udf.func(
+	'listUserRoles',
+	async (context: RayfinContext<IdentifierDataSchema>): Promise<UserRoleRecord[]> => {
+		await authorizeUserRoleAdministration(context, 'list');
+		return context.getDataClient().UserRole
+			.select(['id', 'email', 'role', 'active', 'principalId', 'displayName', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
+			.where({ active: { eq: true } })
+			.execute();
+	},
+	[],
+);
+
+udf.func(
+	'grantUserRole',
+	async (email: string, role: UserRoleGrantInput['role'], context: RayfinContext<IdentifierDataSchema>): Promise<UserRoleRecord> => {
+		const caller = await authorizeUserRoleAdministration(context, 'mutate');
+		const normalizedEmail = normalizeEmployeeRoleEmail(email);
+		const normalizedRole = normalizeUserRoleName(role);
+		const existing = await context.getDataClient().UserRole
+			.select(['id', 'email', 'role', 'active', 'principalId', 'displayName'])
+			.where({ email: { eq: normalizedEmail }, role: { eq: normalizedRole } })
+			.first(2)
+			.execute();
+		if (existing.some((record) => record.active)) reject('This user already has the requested active role.');
+
+		const timestamp = new Date();
+		const actor = caller.principalId ?? caller.email;
+		if (existing[0]) {
+			const userRole = await context.getDataClient().UserRole.update(
+				{ id: existing[0].id },
+				{
+					active: true,
+					principalId: existing[0].principalId ?? caller.principalId,
+					displayName: existing[0].displayName,
+					updatedAt: timestamp,
+					updatedBy: actor,
+				},
+			);
+			await writeUserRoleChangeHistory(context, caller, {
+				targetEmail: normalizedEmail,
+				targetRole: normalizedRole,
+				operation: 'reactivate',
+				previousActive: false,
+				newActive: true,
+			});
+			return userRole;
+		}
+
+		const userRole = await context.getDataClient().UserRole.create({
+			email: normalizedEmail,
+			role: normalizedRole,
+			active: true,
+			...auditFields(actor, timestamp),
+		});
+		await writeUserRoleChangeHistory(context, caller, {
+			targetEmail: normalizedEmail,
+			targetRole: normalizedRole,
+			operation: 'grant',
+			previousActive: false,
+			newActive: true,
+		});
+		return userRole;
+	},
+	[],
+);
+
+udf.func(
+	'revokeUserRole',
+	async (userRoleRecordId: string, context: RayfinContext<IdentifierDataSchema>): Promise<UserRoleRecord> => {
+		const caller = await authorizeUserRoleAdministration(context, 'mutate');
+		const current = await context.getDataClient().UserRole
+			.select(['id', 'email', 'role', 'active'])
+			.where({ id: { eq: userRoleRecordId } })
+			.first(1)
+			.execute()
+			.then((records) => records[0]);
+		if (!current || !current.active) reject('userRoleRecordId does not identify an active UserRole.');
+		if (current.role === 'Portfolio Administrator') {
+			const activeAdministrators = await context.getDataClient().UserRole
+				.where({ role: { eq: 'Portfolio Administrator' }, active: { eq: true } })
+				.execute();
+			if (activeAdministrators.length <= 1) reject('The final active Portfolio Administrator cannot be revoked.');
+		}
+
+		const timestamp = new Date();
+		const userRole = await context.getDataClient().UserRole.update(
+			{ id: current.id },
+			{ active: false, updatedAt: timestamp, updatedBy: caller.principalId ?? caller.email },
+		);
+		await writeUserRoleChangeHistory(context, caller, {
+			targetEmail: current.email,
+			targetRole: current.role,
+			operation: 'revoke',
+			previousActive: true,
+			newActive: false,
+		});
+		return userRole;
+	},
+	[],
+);
+
+udf.func(
+	'grantEmployeeRole',
+	async (email: string, role: string, context: RayfinContext<IdentifierDataSchema>): Promise<EmployeeRoleRecord> => {
+		const caller = await authorizeEmployeeRoleAdministration(context);
+		const normalizedEmail = normalizeEmployeeRoleEmail(email);
+		const normalizedRole = normalizeEmployeeRoleName(role);
+		const existing = await context.getDataClient().EmployeeRole
+			.select(['id', 'email', 'role', 'active', 'principalId', 'displayName'])
+			.where({ email: { eq: normalizedEmail }, role: { eq: normalizedRole } })
+			.first(2)
+			.execute();
+		if (existing.some((record) => record.active)) reject('This employee already has the requested role.');
+		const timestamp = new Date();
+		if (existing[0]) {
+			return context.getDataClient().EmployeeRole.update(
+				{ id: existing[0].id },
+				{ active: true, updatedAt: timestamp, updatedBy: caller.principalId ?? caller.email },
+			);
+		}
+		return context.getDataClient().EmployeeRole.create({
+			email: normalizedEmail,
+			role: normalizedRole,
+			active: true,
+			...auditFields(caller.principalId ?? caller.email, timestamp),
+		});
+	},
+	[],
+);
+
+udf.func(
+	'revokeEmployeeRole',
+	async (employeeRoleRecordId: string, context: RayfinContext<IdentifierDataSchema>): Promise<EmployeeRoleRecord> => {
+		const caller = await authorizeEmployeeRoleAdministration(context);
+		const current = await context.getDataClient().EmployeeRole
+			.select(['id', 'email', 'role', 'active'])
+			.where({ id: { eq: employeeRoleRecordId } })
+			.first(1)
+			.execute()
+			.then((records) => records[0]);
+		if (!current || !current.active) reject('employeeRoleRecordId does not identify an active employee role.');
+		if (current.role === 'system-admin') reject('system-admin grants may only be changed through the approved SQL administration process.');
+		const timestamp = new Date();
+		return context.getDataClient().EmployeeRole.update(
+			{ id: current.id },
+			{ active: false, updatedAt: timestamp, updatedBy: caller.principalId ?? caller.email },
+		);
+	},
+	[],
+);
+
+udf.func(
 	'createInitiative',
 	async (input: InitiativeCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeRecord> => {
 		const caller = await authorizeWrite(context, 'Initiative', 'Create');
-		if (!/^PRJ-\d{3}$/.test(input.initiativeId)) {
-			reject('initiativeId must match PRJ-###.');
-		}
-		const classification = normalizeInitiativeClassification(input);
+		const classification = validateInitiativeInput(input, { requireIdentifier: true });
 		const timestamp = new Date();
 		return context.getDataClient().Initiative.create({
 			...input,
@@ -856,23 +1254,45 @@ export const updateInitiative = async (
 	context: RayfinContext<IdentifierDataSchema>,
 ): Promise<InitiativeRecord> => {
 	const caller = await authorizeWrite(context, 'Initiative', 'Update', input.initiativeRecordId);
-	const current = await context.getDataClient().Initiative.findById(input.initiativeRecordId);
+	const current = await context.getDataClient().Initiative
+		.select([
+			'id',
+			'initiativeId',
+			'initiativeName',
+			'status',
+			'businessOwner',
+			'lead',
+			'type',
+			'currentStage',
+			'changeScale',
+			'serviceCategory',
+			'pcCategory',
+			'theme',
+			'peopleOutcome',
+			'commissionedDate',
+			'closureDate',
+			'description',
+			'problemOpportunity',
+			'changeDescription',
+			'expectedBenefits',
+			'createdAt',
+			'createdBy',
+			'updatedAt',
+			'updatedBy',
+		])
+		.where({ id: { eq: input.initiativeRecordId } })
+		.first(1)
+		.execute()
+		.then((records) => records[0]);
 	if (!current) {
 		reject('initiativeRecordId does not identify an existing Initiative.');
 	}
-	if (input.initiativeId !== undefined && !/^PRJ-\d{3}$/.test(input.initiativeId)) {
-		reject('initiativeId must match PRJ-###.');
-	}
-	if (input.initiativeId !== undefined && input.initiativeId !== current.initiativeId) {
-		reject('Existing Initiative IDs cannot be changed after creation.');
-	}
-	if (input.status !== undefined && input.status !== current.status) {
-		reject('Initiative status changes must use changeInitiativeStatus.');
-	}
-	const classification = normalizeInitiativeClassification({ ...current, ...input });
-	const { initiativeRecordId, ...initiativeData } = input;
+	rejectImmutableInitiativeFields(input);
+	const effectiveInitiative = { ...current, ...input };
+	const classification = validateInitiativeInput(effectiveInitiative, { requireIdentifier: true });
+	const initiativeData = getEditableInitiativeData(input);
 	return context.getDataClient().Initiative.update(
-		{ id: initiativeRecordId },
+		{ id: input.initiativeRecordId },
 		{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: caller.principalId ?? caller.email },
 	);
 };

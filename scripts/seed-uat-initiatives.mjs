@@ -176,7 +176,7 @@ async function main() {
 		}
 
 		try {
-			const result = await client.functions.createInitiative.invoke(payload);
+			const result = await client.functions.createInitiative.invoke({ input: payload });
 			created.push({ initiativeId: result.initiativeId, id: result.id });
 			console.log(`Created ${result.initiativeId}: ${result.id}`);
 		} catch (error) {

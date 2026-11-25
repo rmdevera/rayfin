@@ -6,6 +6,30 @@
  */
 
 export type AppFunctionsSchema = {
+	listUserRoles: {
+		input: Record<string, never>;
+		output: UserRoleOutput[];
+	};
+	grantUserRole: {
+		input: { email: string; role: 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer' };
+		output: UserRoleOutput;
+	};
+	revokeUserRole: {
+		input: { userRoleRecordId: string };
+		output: UserRoleOutput;
+	};
+	listEmployeeRoles: {
+		input: Record<string, never>;
+		output: EmployeeRoleOutput[];
+	};
+	grantEmployeeRole: {
+		input: { email: string; role: string };
+		output: EmployeeRoleOutput;
+	};
+	revokeEmployeeRole: {
+		input: { employeeRoleRecordId: string };
+		output: EmployeeRoleOutput;
+	};
 	bootstrapAdministrator: {
 		input: Record<string, never>;
 		output: {
@@ -216,4 +240,30 @@ export type AppFunctionsSchema = {
 		};
 		output: { valid: true; reportingMonth: string; overallRAG: 'Green' | 'Amber' | 'Red' };
 	};
+};
+
+type EmployeeRoleOutput = {
+	id: string;
+	email: string;
+	role: string;
+	active: boolean;
+	principalId?: string;
+	displayName?: string;
+	createdAt: string;
+	updatedAt: string;
+	createdBy: string;
+	updatedBy: string;
+};
+
+type UserRoleOutput = {
+	id: string;
+	email: string;
+	role: 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer';
+	active: boolean;
+	principalId?: string;
+	displayName?: string;
+	createdAt: string;
+	updatedAt: string;
+	createdBy: string;
+	updatedBy: string;
 };

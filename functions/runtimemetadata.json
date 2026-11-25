@@ -336,6 +336,144 @@
         }
       ],
       "contextAudiences": []
+    },
+    {
+      "functionName": "listEmployeeRoles",
+      "delegateParameters": [
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "listUserRoles",
+      "delegateParameters": [
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "grantUserRole",
+      "delegateParameters": [
+        {
+          "name": "email",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "role",
+          "type": "UserRoleGrantInput['role']",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "revokeUserRole",
+      "delegateParameters": [
+        {
+          "name": "userRoleRecordId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "grantEmployeeRole",
+      "delegateParameters": [
+        {
+          "name": "email",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "role",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
+    },
+    {
+      "functionName": "revokeEmployeeRole",
+      "delegateParameters": [
+        {
+          "name": "employeeRoleRecordId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "context",
+          "type": "RayfinContext<IdentifierDataSchema>",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": true,
+          "fabricParameterType": "RayfinContext<IdentifierDataSchema>"
+        }
+      ],
+      "contextAudiences": []
     }
   ]
 }

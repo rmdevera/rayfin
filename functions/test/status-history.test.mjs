@@ -76,6 +76,7 @@ function context(
       accessToken: accessToken(principalId, email),
       getDataClient: () => ({
         UserRole: {
+          select: () => ({ first: () => ({ execute: async () => roles }) }),
           where: () => ({ execute: async () => roles }),
         },
         InitiativeAssignment: {
@@ -83,6 +84,11 @@ function context(
         },
         Initiative: {
           findById: async () => current,
+          select: () => ({
+            where: () => ({
+              first: () => ({ execute: async () => [current] }),
+            }),
+          }),
           update: async (key, data) => {
             calls.update.push({ key, data });
             Object.assign(updated, data);
@@ -415,6 +421,102 @@ test('active Viewer is resolved but cannot update an Initiative', async () => {
   await assert.rejects(updateInitiative({ initiativeRecordId, initiativeName: 'New' }, fixture.context), /Update is not permitted for Initiative/);
 });
 
+test('Portfolio Administrator can edit an Initiative through the update Function', async () => {
+  const fixture = context(
+    initiative(),
+    adminPrincipalId,
+    emails.admin,
+    [{ email: emails.admin, role: 'Portfolio Administrator', active: true }],
+    [],
+  );
+
+  const result = await updateInitiative({ initiativeRecordId, initiativeName: 'Admin edit' }, fixture.context);
+
+  assert.equal(result.initiativeName, 'Admin edit');
+  assert.equal(fixture.calls.update.length, 1);
+  assert.deepEqual(fixture.calls.update[0].data, {
+    initiativeName: 'Admin edit',
+    serviceCategory: 'Manage Workforce Capacity',
+    pcCategory: 'P&C Change',
+    theme: 'Clear, Connected & Effective Services',
+    peopleOutcome: 'Improved Workforce Capability',
+    updatedAt: fixture.calls.update[0].data.updatedAt,
+    updatedBy: adminPrincipalId,
+  });
+});
+
+test('assigned Initiative Owner can edit an Initiative', async () => {
+  const fixture = context(initiative());
+
+  const result = await updateInitiative({ initiativeRecordId, lead: 'Updated Lead' }, fixture.context);
+
+  assert.equal(result.lead, 'Updated Lead');
+  assert.equal(fixture.calls.update.length, 1);
+});
+
+test('unassigned Initiative Owner is denied an Initiative edit', async () => {
+  const fixture = context(
+    initiative(),
+    unassignedOwnerPrincipalId,
+    emails.owner,
+    [{ email: emails.owner, role: 'Initiative Owner', active: true }],
+    [],
+  );
+
+  await assert.rejects(
+    updateInitiative({ initiativeRecordId, initiativeName: 'Denied edit' }, fixture.context),
+    /Update is not permitted for Initiative/,
+  );
+  assert.equal(fixture.calls.update.length, 0);
+});
+
+test('immutable Initiative fields are rejected before mutation', async () => {
+  for (const field of ['id', 'initiativeId', 'createdAt', 'createdBy', 'status']) {
+    const fixture = context(initiative());
+    await assert.rejects(
+      updateInitiative({ initiativeRecordId, initiativeName: 'Tampered', [field]: 'tampered' }, fixture.context),
+      new RegExp(`VALIDATION_IMMUTABLE:${field}`),
+    );
+    assert.equal(fixture.calls.update.length, 0);
+  }
+});
+
+test('invalid classification is rejected by shared Initiative validation', async () => {
+  const fixture = context(initiative());
+
+  await assert.rejects(
+    updateInitiative({ initiativeRecordId, serviceCategory: 'Unapproved classification' }, fixture.context),
+    /VALIDATION_CLASSIFICATION:serviceCategory/,
+  );
+  assert.equal(fixture.calls.update.length, 0);
+});
+
+test('invalid enum is rejected by shared Initiative validation', async () => {
+  const fixture = context(initiative());
+
+  await assert.rejects(
+    updateInitiative({ initiativeRecordId, type: 'Invalid type' }, fixture.context),
+    /VALIDATION_ENUM:type/,
+  );
+  assert.equal(fixture.calls.update.length, 0);
+});
+
+test('invalid dates are rejected by shared Initiative validation', async () => {
+  const invalidDateFixture = context(initiative());
+  await assert.rejects(
+    updateInitiative({ initiativeRecordId, commissionedDate: 'not-a-date' }, invalidDateFixture.context),
+    /VALIDATION_DATE:commissionedDate/,
+  );
+  assert.equal(invalidDateFixture.calls.update.length, 0);
+
+  const invalidOrderFixture = context(initiative());
+  await assert.rejects(
+    updateInitiative({ initiativeRecordId, commissionedDate: '2026-03-01', closureDate: '2026-02-01' }, invalidOrderFixture.context),
+    /VALIDATION_DATE_ORDER:closureDate/,
+  );
+  assert.equal(invalidOrderFixture.calls.update.length, 0);
+});
+
 test('inactive role is denied even when the email has an assignment', async () => {
   const fixture = context(
     initiative('Backlog'),
@@ -445,21 +547,21 @@ test('missing role is denied even when the email has an assignment', async () =>
   );
 });
 
-test('StatusHistory is append-only and has no direct mutation workflow', async () => {
+test('Initiative and StatusHistory expose only the required mutation permissions', async () => {
   const entitySource = await readFile(new URL('../../data/entities.ts', import.meta.url), 'utf8');
   const functionSource = await readFile(new URL('../src/function_app.ts', import.meta.url), 'utf8');
 
-  assert.match(entitySource, /@authenticated\('read'\)\s+export class Initiative/);
-  assert.match(entitySource, /@authenticated\('read'\)\s+export class StatusHistory/);
+  assert.match(entitySource, /@authenticated\(\['create', 'read', 'update'\]\)\s+export class Initiative/);
+  assert.match(entitySource, /@authenticated\(\['create', 'read'\]\)\s+export class StatusHistory/);
   assert.doesNotMatch(functionSource, /StatusHistory\.(update|delete)\s*\(/);
 });
 
-test('direct Initiative status updates are rejected by the entity permission boundary', async () => {
+test('Initiative permission does not expose delete', async () => {
   const entitySource = await readFile(new URL('../../data/entities.ts', import.meta.url), 'utf8');
-  const initiativeBlock = entitySource.match(/@entity\(\)\s+@authenticated\('read'\)\s+export class Initiative[\s\S]*?\n}\n\n@entity/);
+  const initiativeBlock = entitySource.match(/@entity\(\)\s+@authenticated\(\['create', 'read', 'update'\]\)\s+export class Initiative[\s\S]*?\n}\n\n@entity/);
 
   assert.ok(initiativeBlock);
-  assert.doesNotMatch(initiativeBlock[0], /@authenticated\('\*'\)/);
+  assert.doesNotMatch(initiativeBlock[0], /delete/);
 });
 
 test('generic updateInitiative cannot change status', async () => {
@@ -467,7 +569,7 @@ test('generic updateInitiative cannot change status', async () => {
 
   await assert.rejects(
     updateInitiative({ initiativeRecordId, status: 'Active' }, fixture.context),
-    /Initiative status changes must use changeInitiativeStatus/,
+    /VALIDATION_IMMUTABLE:status/,
   );
   assert.equal(fixture.calls.update.length, 0);
   assert.equal(fixture.calls.create.length, 0);

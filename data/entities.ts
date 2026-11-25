@@ -20,7 +20,22 @@ type AuditFields = {
 };
 
 @entity()
-@authenticated('read')
+@authenticated('*')
+export class EmployeeRole implements AuditFields {
+  @uuid() id!: string;
+  @text({ max: 320 }) email!: string;
+  @text({ max: 100 }) role!: string;
+  @boolean() active!: boolean;
+  @text({ max: 200, optional: true }) principalId?: string;
+  @text({ max: 200, optional: true }) displayName?: string;
+  @date() createdAt!: Date;
+  @date() updatedAt!: Date;
+  @text({ max: 320 }) createdBy!: string;
+  @text({ max: 320 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated(['create', 'read', 'update'])
 export class Initiative implements AuditFields {
   @uuid() id!: string;
   @text({ max: 20, unique: true }) initiativeId!: string;
@@ -72,7 +87,7 @@ export class StageHistory implements AuditFields {
 }
 
 @entity()
-@authenticated('read')
+@authenticated(['create', 'read'])
 export class StatusHistory {
   @uuid() id!: string;
   @uuid() initiative_id!: string;
@@ -212,7 +227,7 @@ export class Person implements AuditFields {
 }
 
 @entity()
-@authenticated('read')
+@authenticated('*')
 export class UserRole implements AuditFields {
   @uuid() id!: string;
   @text({ max: 320 }) email!: string;
@@ -224,6 +239,21 @@ export class UserRole implements AuditFields {
   @date() updatedAt!: Date;
   @text({ max: 320 }) createdBy!: string;
   @text({ max: 320 }) updatedBy!: string;
+}
+
+@entity()
+@authenticated('*')
+export class UserRoleChangeHistory {
+  @uuid() id!: string;
+  @text({ max: 320 }) targetEmail!: string;
+  @set('Portfolio Administrator', 'Initiative Owner', 'Viewer') targetRole!: 'Portfolio Administrator' | 'Initiative Owner' | 'Viewer';
+  @set('grant', 'reactivate', 'revoke') operation!: 'grant' | 'reactivate' | 'revoke';
+  @text({ max: 320 }) actorEmail!: string;
+  @text({ max: 320 }) actorPrincipalId!: string;
+  @text({ max: 100 }) actorEmployeeRole!: string;
+  @date() timestamp!: Date;
+  @boolean() previousActive!: boolean;
+  @boolean() newActive!: boolean;
 }
 
 @entity()

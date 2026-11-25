@@ -11,6 +11,8 @@ import type {
 	StageHistory,
 	StatusHistory,
 	UserRole,
+	UserRoleChangeHistory,
+	EmployeeRole,
 	InitiativeAssignment,
 	AuthorizationBootstrap,
 } from './entities.js';
@@ -20,6 +22,8 @@ export type PncPortfolioSchema = {
 	StageHistory: StageHistory;
 	StatusHistory: StatusHistory;
 	UserRole: UserRole;
+	UserRoleChangeHistory: UserRoleChangeHistory;
+	EmployeeRole: EmployeeRole;
 	InitiativeAssignment: InitiativeAssignment;
 	AuthorizationBootstrap: AuthorizationBootstrap;
 	ExternalInitiative: ExternalInitiative;

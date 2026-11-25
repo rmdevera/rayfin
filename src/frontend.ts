@@ -39,6 +39,14 @@ type StatusChangeResult =
   | { success: true; result: AppFunctionsSchema['changeInitiativeStatus']['output'] }
   | { success: false; error: { message: string; code?: string } };
 
+type EmployeeRoleResult =
+  | { success: true; result: AppFunctionsSchema['grantEmployeeRole']['output'] | AppFunctionsSchema['revokeEmployeeRole']['output'] }
+  | { success: false; error: { message: string; code?: string } };
+
+type UserRoleResult =
+  | { success: true; result: AppFunctionsSchema['grantUserRole']['output'] | AppFunctionsSchema['revokeUserRole']['output'] }
+  | { success: false; error: { message: string; code?: string } };
+
 const client = new RayfinClient<PncPortfolioSchema, AppFunctionsSchema>({
   baseUrl: 'https://0b7e5222540e4c3ab661bbfa0c2e11b7.pbidedicated.windows.net/webapi/capacities/0b7e5222-540e-4c3a-b661-bbfa0c2e11b7/workloads/BaaS/BaaSService/automatic/v1/workspaces/d0d1d233-2e94-4f83-bd21-3734de5bd952/appbackends/b23dffb3-ff4b-4af5-b10d-7a40a38069ae/',
   publishableKey: 'pk-Q3hI8EHQjs5Rl0mmYtJx',
@@ -56,16 +64,6 @@ const userRole = document.querySelector<HTMLElement>('#current-user-role');
 const userInitials = document.querySelector<HTMLElement>('#current-user-initials');
 const greeting = document.querySelector<HTMLElement>('#current-user-greeting');
 const workplanState = document.querySelector<HTMLElement>('#workplan-state');
-const authDiagnosticsPanel = document.querySelector<HTMLElement>('#auth-diagnostics-panel');
-const authDiagnosticsValues = {
-  isAuthenticated: document.querySelector<HTMLElement>('#auth-diagnostics-authenticated'),
-  userId: document.querySelector<HTMLElement>('#auth-diagnostics-user-id'),
-  userEmail: document.querySelector<HTMLElement>('#auth-diagnostics-user-email'),
-  tokenLength: document.querySelector<HTMLElement>('#auth-diagnostics-token-length'),
-  tokenValue: document.querySelector<HTMLTextAreaElement>('#auth-diagnostics-token-value'),
-};
-
-const isAuthDiagnosticsBuild = true;
 
 const formatDate = (value: Date | string) => {
   const date = new Date(value);
@@ -139,7 +137,36 @@ const loadInitiatives = () => {
 const loadInitiativeDetail = async (initiativeId: string) => {
   window.dispatchEvent(new CustomEvent<string>('rayfin:initiative-detail-loading', { detail: initiativeId }));
   try {
-    const initiative = await client.data.Initiative.findById(initiativeId);
+    const initiative = await client.data.Initiative
+      .select([
+        'id',
+        'initiativeId',
+        'initiativeName',
+        'status',
+        'businessOwner',
+        'lead',
+        'type',
+        'currentStage',
+        'changeScale',
+        'serviceCategory',
+        'pcCategory',
+        'theme',
+        'peopleOutcome',
+        'commissionedDate',
+        'closureDate',
+        'description',
+        'problemOpportunity',
+        'changeDescription',
+        'expectedBenefits',
+        'createdAt',
+        'createdBy',
+        'updatedAt',
+        'updatedBy',
+      ])
+      .where({ id: { eq: initiativeId } })
+      .first(1)
+      .execute()
+      .then((records) => records[0] ?? null);
     window.dispatchEvent(new CustomEvent<Initiative | null>('rayfin:initiative-detail-loaded', { detail: initiative ?? null }));
     if (initiative) await loadStatusHistory(initiative.id);
     else window.dispatchEvent(new CustomEvent<StatusHistory[]>('rayfin:status-history-loaded', { detail: [] }));
@@ -166,6 +193,32 @@ const loadStatusHistory = async (initiativeId: string) => {
   }
 };
 
+const loadEmployeeRoles = () => {
+  void (async () => {
+    window.dispatchEvent(new CustomEvent('rayfin:employee-roles-loading'));
+    try {
+      const roles = await client.functions.listEmployeeRoles.invoke();
+      window.dispatchEvent(new CustomEvent('rayfin:employee-roles-loaded', { detail: roles }));
+    } catch (error) {
+      console.error('Failed to load EmployeeRole records', error);
+      window.dispatchEvent(new CustomEvent('rayfin:employee-roles-error'));
+    }
+  })();
+};
+
+const loadUserRoles = () => {
+  void (async () => {
+    window.dispatchEvent(new CustomEvent('rayfin:user-roles-loading'));
+    try {
+      const roles = await client.functions.listUserRoles.invoke();
+      window.dispatchEvent(new CustomEvent('rayfin:user-roles-loaded', { detail: roles }));
+    } catch (error) {
+      console.error('Failed to load UserRole records', error);
+      window.dispatchEvent(new CustomEvent('rayfin:user-roles-error'));
+    }
+  })();
+};
+
 const describeFunctionError = (error: unknown) => ({
   message: error instanceof Error ? error.message : String(error),
   code: error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
@@ -173,18 +226,23 @@ const describeFunctionError = (error: unknown) => ({
     : undefined,
 });
 
+const invokeObjectInputFunction = async <TInput, TOutput>(
+  functionClient: { invoke(input: TInput): Promise<TOutput> },
+  input: TInput,
+) => functionClient.invoke(({ input } as unknown) as TInput);
+
 window.addEventListener('rayfin:create-initiative-request', (event) => {
   const { payload } = (event as CustomEvent<CreateInitiativeRequest>).detail;
   void (async () => {
     try {
-      await client.functions.validateInitiativeIdentifier.invoke({ initiativeId: payload.initiativeId });
-      const classification = await client.functions.validateInitiativeClassification.invoke({
+      await invokeObjectInputFunction(client.functions.validateInitiativeIdentifier, { initiativeId: payload.initiativeId });
+      const { valid: _classificationValid, ...classification } = await invokeObjectInputFunction(client.functions.validateInitiativeClassification, {
         serviceCategory: payload.serviceCategory,
         pcCategory: payload.pcCategory,
         theme: payload.theme,
         peopleOutcome: payload.peopleOutcome,
       });
-      const result = await client.functions.createInitiative.invoke({ ...payload, ...classification });
+      const result = await invokeObjectInputFunction(client.functions.createInitiative, { ...payload, ...classification });
       if (!result || typeof result.id !== 'string' || typeof result.initiativeId !== 'string') {
         throw new Error('Unexpected create Initiative response.');
       }
@@ -205,13 +263,13 @@ window.addEventListener('rayfin:update-initiative-request', (event) => {
   const { payload } = (event as CustomEvent<UpdateInitiativeRequest>).detail;
   void (async () => {
     try {
-      const classification = await client.functions.validateInitiativeClassification.invoke({
+      const { valid: _classificationValid, ...classification } = await invokeObjectInputFunction(client.functions.validateInitiativeClassification, {
         serviceCategory: payload.serviceCategory,
         pcCategory: payload.pcCategory,
         theme: payload.theme,
         peopleOutcome: payload.peopleOutcome,
       });
-      const result = await client.functions.updateInitiative.invoke({ ...payload, ...classification });
+      const result = await invokeObjectInputFunction(client.functions.updateInitiative, { ...payload, ...classification });
       if (!result || typeof result.id !== 'string' || typeof result.initiativeId !== 'string') {
         throw new Error('Unexpected update Initiative response.');
       }
@@ -232,7 +290,7 @@ window.addEventListener('rayfin:status-change-request', (event) => {
   const { payload } = (event as CustomEvent<StatusChangeRequest>).detail;
   void (async () => {
     try {
-      const result = await client.functions.changeInitiativeStatus.invoke(payload);
+      const result = await invokeObjectInputFunction(client.functions.changeInitiativeStatus, payload);
       if (!result || typeof result.initiative?.id !== 'string' || typeof result.initiative?.initiativeId !== 'string') {
         throw new Error('Unexpected status change response.');
       }
@@ -245,6 +303,58 @@ window.addEventListener('rayfin:status-change-request', (event) => {
       window.dispatchEvent(new CustomEvent<StatusChangeResult>('rayfin:status-change-result', {
         detail: { success: false, error: describeFunctionError(error) },
       }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:employee-role-grant-request', (event) => {
+  const { email, role } = (event as CustomEvent<{ email: string; role: string }>).detail;
+  void (async () => {
+    try {
+      const result = await client.functions.grantEmployeeRole.invoke({ email, role });
+      window.dispatchEvent(new CustomEvent<EmployeeRoleResult>('rayfin:employee-role-result', { detail: { success: true, result } }));
+      loadEmployeeRoles();
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent<EmployeeRoleResult>('rayfin:employee-role-result', { detail: { success: false, error: describeFunctionError(error) } }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:employee-role-revoke-request', (event) => {
+  const { employeeRoleRecordId } = (event as CustomEvent<{ employeeRoleRecordId: string }>).detail;
+  void (async () => {
+    try {
+      const result = await client.functions.revokeEmployeeRole.invoke({ employeeRoleRecordId });
+      window.dispatchEvent(new CustomEvent<EmployeeRoleResult>('rayfin:employee-role-result', { detail: { success: true, result } }));
+      loadEmployeeRoles();
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent<EmployeeRoleResult>('rayfin:employee-role-result', { detail: { success: false, error: describeFunctionError(error) } }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:user-role-grant-request', (event) => {
+  const { email, role } = (event as CustomEvent<{ email: string; role: AppFunctionsSchema['grantUserRole']['input']['role'] }>).detail;
+  void (async () => {
+    try {
+      const result = await client.functions.grantUserRole.invoke({ email, role });
+      window.dispatchEvent(new CustomEvent<UserRoleResult>('rayfin:user-role-result', { detail: { success: true, result } }));
+      loadUserRoles();
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent<UserRoleResult>('rayfin:user-role-result', { detail: { success: false, error: describeFunctionError(error) } }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:user-role-revoke-request', (event) => {
+  const { userRoleRecordId } = (event as CustomEvent<{ userRoleRecordId: string }>).detail;
+  void (async () => {
+    try {
+      const result = await client.functions.revokeUserRole.invoke({ userRoleRecordId });
+      window.dispatchEvent(new CustomEvent<UserRoleResult>('rayfin:user-role-result', { detail: { success: true, result } }));
+      loadUserRoles();
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent<UserRoleResult>('rayfin:user-role-result', { detail: { success: false, error: describeFunctionError(error) } }));
     }
   })();
 });
@@ -310,6 +420,8 @@ const signIn = async () => {
       renderUser(session);
       setAuthState('authenticated');
       void loadInitiatives();
+      loadEmployeeRoles();
+      loadUserRoles();
     } else {
       setAuthState('unauthenticated');
     }
@@ -327,6 +439,8 @@ client.auth.onSessionChange((session) => {
     renderUser(session);
     setAuthState('authenticated');
     void loadInitiatives();
+    loadEmployeeRoles();
+    loadUserRoles();
   } else {
     setAuthState(appShell?.hidden === false ? 'expired' : 'unauthenticated');
   }
@@ -346,6 +460,8 @@ const initializeAuth = async () => {
       renderUser(session);
       setAuthState('authenticated');
       await loadInitiatives();
+      loadEmployeeRoles();
+      loadUserRoles();
     } else {
       setAuthState('unauthenticated');
     }
@@ -354,19 +470,5 @@ const initializeAuth = async () => {
     setAuthState('expired');
   }
 };
-
-const readAuthDiagnostics = async () => {
-  if (!isAuthDiagnosticsBuild || !authDiagnosticsPanel) return;
-  const session = await client.auth.getSession();
-  const accessToken = getCurrentAccessToken();
-  authDiagnosticsValues.isAuthenticated && (authDiagnosticsValues.isAuthenticated.textContent = String(session?.isAuthenticated ?? false));
-  authDiagnosticsValues.userId && (authDiagnosticsValues.userId.textContent = session?.user?.id ?? 'Not available');
-  authDiagnosticsValues.userEmail && (authDiagnosticsValues.userEmail.textContent = session?.user?.email ?? 'Not available');
-  authDiagnosticsValues.tokenLength && (authDiagnosticsValues.tokenLength.textContent = accessToken ? String(accessToken.length) : '0');
-  authDiagnosticsValues.tokenValue && (authDiagnosticsValues.tokenValue.value = accessToken ?? '');
-};
-
-const getCurrentAccessToken = () => (client.auth as unknown as { accessToken?: string | null }).accessToken ?? null;
-void readAuthDiagnostics();
 
 void initializeAuth();
