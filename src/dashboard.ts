@@ -135,6 +135,11 @@ const formatDate = (value: Date | string | undefined, includeTime = false) => {
 };
 
 const formatText = (value: string | undefined) => value?.trim() || 'Not provided';
+const formatAuditIdentity = (value: string | undefined) => {
+  const identity = value?.trim();
+  if (!identity) return 'Not provided';
+  return identity.includes('/users/') ? `Legacy principal (${identity})` : identity;
+};
 
 const statusClass = (status: Initiative['status']) => {
   if (status === 'Active' || status === 'Completed') return 'status-track';
@@ -513,8 +518,8 @@ const renderDetail = (initiative: Initiative) => {
   setDetailField('closureDate', formatDate(initiative.closureDate));
   setDetailField('createdAt', formatDate(initiative.createdAt, true));
   setDetailField('updatedAt', formatDate(initiative.updatedAt, true));
-  setDetailField('createdBy', formatText(initiative.createdBy));
-  setDetailField('updatedBy', formatText(initiative.updatedBy));
+  setDetailField('createdBy', formatAuditIdentity(initiative.createdBy));
+  setDetailField('updatedBy', formatAuditIdentity(initiative.updatedBy));
   setDetailState('ready');
 };
 
@@ -812,7 +817,7 @@ window.addEventListener('rayfin:update-initiative-result', (event) => {
   }
   if (detailFeedback) {
     detailFeedback.className = 'operation-feedback operation-feedback-success';
-    detailFeedback.textContent = `Initiative ${result.result.initiativeId} was updated successfully.`;
+    detailFeedback.textContent = 'Initiative was updated successfully.';
     detailFeedback.removeAttribute('hidden');
   }
   showDetail(result.result.id);

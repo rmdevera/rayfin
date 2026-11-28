@@ -826,6 +826,10 @@ function auditFields(actor: string, timestamp: Date): {
 	return { createdAt: timestamp, updatedAt: timestamp, createdBy: actor, updatedBy: actor };
 }
 
+function auditActor(caller: Pick<AuthorizedWrite, 'email' | 'upn' | 'principalId'>): string {
+	return caller.email ?? caller.upn ?? caller.principalId ?? 'Unknown user';
+}
+
 function parseOptionalDate(value: string | undefined, fieldName: string): Date | undefined {
 	const timestamp = parseDate(value, fieldName);
 	return timestamp === undefined ? undefined : new Date(timestamp);
@@ -1109,7 +1113,7 @@ udf.func(
 		if (existing.some((record) => record.active)) reject('This user already has the requested active role.');
 
 		const timestamp = new Date();
-		const actor = caller.principalId ?? caller.email;
+		const actor = auditActor(caller);
 		if (existing[0]) {
 			const userRole = await context.getDataClient().UserRole.update(
 				{ id: existing[0].id },
@@ -1170,7 +1174,7 @@ udf.func(
 		const timestamp = new Date();
 		const userRole = await context.getDataClient().UserRole.update(
 			{ id: current.id },
-			{ active: false, updatedAt: timestamp, updatedBy: caller.principalId ?? caller.email },
+			{ active: false, updatedAt: timestamp, updatedBy: auditActor(caller) },
 		);
 		await writeUserRoleChangeHistory(context, caller, {
 			targetEmail: current.email,
@@ -1200,14 +1204,14 @@ udf.func(
 		if (existing[0]) {
 			return context.getDataClient().EmployeeRole.update(
 				{ id: existing[0].id },
-				{ active: true, updatedAt: timestamp, updatedBy: caller.principalId ?? caller.email },
+				{ active: true, updatedAt: timestamp, updatedBy: auditActor(caller) },
 			);
 		}
 		return context.getDataClient().EmployeeRole.create({
 			email: normalizedEmail,
 			role: normalizedRole,
 			active: true,
-			...auditFields(caller.principalId ?? caller.email, timestamp),
+			...auditFields(auditActor(caller), timestamp),
 		});
 	},
 	[],
@@ -1228,7 +1232,7 @@ udf.func(
 		const timestamp = new Date();
 		return context.getDataClient().EmployeeRole.update(
 			{ id: current.id },
-			{ active: false, updatedAt: timestamp, updatedBy: caller.principalId ?? caller.email },
+			{ active: false, updatedAt: timestamp, updatedBy: auditActor(caller) },
 		);
 	},
 	[],
@@ -1243,7 +1247,7 @@ udf.func(
 		return context.getDataClient().Initiative.create({
 			...input,
 			...classification,
-			...auditFields(caller.principalId ?? caller.email, timestamp),
+			...auditFields(auditActor(caller), timestamp),
 		});
 	},
 	[],
@@ -1293,7 +1297,7 @@ export const updateInitiative = async (
 	const initiativeData = getEditableInitiativeData(input);
 	return context.getDataClient().Initiative.update(
 		{ id: input.initiativeRecordId },
-		{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: caller.principalId ?? caller.email },
+		{ ...initiativeData, ...classification, updatedAt: new Date(), updatedBy: auditActor(caller) },
 	);
 };
 
@@ -1314,7 +1318,12 @@ export const changeInitiativeStatus = async (
 	if (!initiativeStatuses.includes(input.newStatus)) {
 		reject('newStatus must be a valid Initiative status.');
 	}
-	const current = await context.getDataClient().Initiative.findById(input.initiativeRecordId);
+	const current = await context.getDataClient().Initiative
+		.select(['id', 'initiativeId', 'status'])
+		.where({ id: { eq: input.initiativeRecordId } })
+		.first(1)
+		.execute()
+		.then((records) => records[0]);
 	if (!current) {
 		reject('initiativeRecordId does not identify an existing Initiative.');
 	}
@@ -1324,7 +1333,7 @@ export const changeInitiativeStatus = async (
 	const changedAt = new Date();
 	const initiative = await context.getDataClient().Initiative.update(
 		{ id: current.id },
-		{ status: input.newStatus, updatedAt: changedAt, updatedBy: caller.principalId ?? caller.email },
+		{ status: input.newStatus, updatedAt: changedAt, updatedBy: auditActor(caller) },
 	);
 	const statusHistory = await context.getDataClient().StatusHistory.create({
 		initiative_id: current.id,
@@ -1354,7 +1363,7 @@ udf.func(
 	async (input: DependencyCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<DependencyRecord> => {
 		const caller = await authorizeWrite(context, 'Dependency', 'Create', input.initiative_id);
 		await validateDependencyInput(input, context);
-		return context.getDataClient().Dependency.create({ ...input, ...auditFields(caller.principalId ?? caller.email, new Date()) });
+		return context.getDataClient().Dependency.create({ ...input, ...auditFields(auditActor(caller), new Date()) });
 	},
 	[],
 );
@@ -1377,7 +1386,7 @@ udf.func(
 		const { dependencyRecordId, ...dependencyData } = input;
 		return context.getDataClient().Dependency.update(
 			{ id: dependencyRecordId },
-			{ ...dependencyData, updatedAt: new Date(), updatedBy: caller.principalId ?? caller.email },
+			{ ...dependencyData, updatedAt: new Date(), updatedBy: auditActor(caller) },
 		);
 	},
 	[],
@@ -1392,7 +1401,7 @@ udf.func(
 			reject('initiative_id must identify an existing Initiative.');
 		}
 		const { startDate: _startDate, endDate: _endDate, actualDate: _actualDate, ...stageData } = input;
-		return context.getDataClient().StageHistory.create({ ...stageData, ...dates, ...auditFields(caller.principalId ?? caller.email, new Date()) });
+		return context.getDataClient().StageHistory.create({ ...stageData, ...dates, ...auditFields(auditActor(caller), new Date()) });
 	},
 	[],
 );
@@ -1421,7 +1430,7 @@ udf.func(
 		} = input;
 		return context.getDataClient().StageHistory.update(
 			{ id: stageHistoryRecordId },
-			{ ...stageData, ...dates, updatedAt: new Date(), updatedBy: caller.principalId ?? caller.email },
+			{ ...stageData, ...dates, updatedAt: new Date(), updatedBy: auditActor(caller) },
 		);
 	},
 	[],
@@ -1451,7 +1460,7 @@ udf.func(
 			...input,
 			reportingMonth,
 			overallRAG: calculateOverallRAG(componentRAG),
-			...auditFields(caller.principalId ?? caller.email, timestamp),
+			...auditFields(auditActor(caller), timestamp),
 		};
 		return existing[0]
 			? context.getDataClient().MonthlyUpdate.update({ id: existing[0].id }, data)

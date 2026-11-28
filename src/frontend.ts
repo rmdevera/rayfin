@@ -270,7 +270,7 @@ window.addEventListener('rayfin:update-initiative-request', (event) => {
         peopleOutcome: payload.peopleOutcome,
       });
       const result = await invokeObjectInputFunction(client.functions.updateInitiative, { ...payload, ...classification });
-      if (!result || typeof result.id !== 'string' || typeof result.initiativeId !== 'string') {
+      if (!result || typeof result.id !== 'string') {
         throw new Error('Unexpected update Initiative response.');
       }
       await Promise.all([loadInitiatives(), loadInitiativeDetail(payload.initiativeRecordId)]);
@@ -291,7 +291,7 @@ window.addEventListener('rayfin:status-change-request', (event) => {
   void (async () => {
     try {
       const result = await invokeObjectInputFunction(client.functions.changeInitiativeStatus, payload);
-      if (!result || typeof result.initiative?.id !== 'string' || typeof result.initiative?.initiativeId !== 'string') {
+      if (!result || typeof result.initiative?.id !== 'string') {
         throw new Error('Unexpected status change response.');
       }
       await loadInitiativeDetail(payload.initiativeRecordId);

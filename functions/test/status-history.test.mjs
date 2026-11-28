@@ -441,7 +441,7 @@ test('Portfolio Administrator can edit an Initiative through the update Function
     theme: 'Clear, Connected & Effective Services',
     peopleOutcome: 'Improved Workforce Capability',
     updatedAt: fixture.calls.update[0].data.updatedAt,
-    updatedBy: adminPrincipalId,
+    updatedBy: emails.admin,
   });
 });
 
