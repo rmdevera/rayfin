@@ -294,7 +294,7 @@ window.addEventListener('rayfin:status-change-request', (event) => {
       if (!result || typeof result.initiative?.id !== 'string') {
         throw new Error('Unexpected status change response.');
       }
-      await loadInitiativeDetail(payload.initiativeRecordId);
+      await Promise.all([loadInitiatives(), loadInitiativeDetail(payload.initiativeRecordId)]);
       window.dispatchEvent(new CustomEvent<StatusChangeResult>('rayfin:status-change-result', {
         detail: { success: true, result },
       }));

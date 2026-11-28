@@ -63,6 +63,7 @@ const dashboardMetrics = {
   },
 };
 const dashboardMetricsState = document.querySelector<HTMLElement>('#dashboard-metrics-state');
+const workplansPanel = document.querySelector<HTMLElement>('#workplans');
 const dashboardSurfaces = {
   status: document.querySelector<HTMLElement>('#status-distribution'),
   pipeline: document.querySelector<HTMLElement>('#initiative-pipeline'),
@@ -115,8 +116,8 @@ const createFieldLabels: Record<CreateField, string> = {
   initiativeId: 'Initiative ID', initiativeName: 'Initiative name', status: 'Status', type: 'Type',
   currentStage: 'Current stage', changeScale: 'Change scale', businessOwner: 'Business owner', lead: 'Lead',
   serviceCategory: 'Service category', pcCategory: 'P&C category', theme: 'Theme', peopleOutcome: 'People outcome',
-  commissionedDate: 'Commissioned date', closureDate: 'Closure date', description: 'Description',
-  problemOpportunity: 'Problem or opportunity', changeDescription: 'Change description', expectedBenefits: 'Expected benefits',
+  commissionedDate: 'Commissioned date', closureDate: 'Closure date', description: 'Initiative Overview and Intended Scope',
+  problemOpportunity: 'Problem or opportunity', changeDescription: 'Expected Change to be Delivered', expectedBenefits: 'Expected benefits',
 };
 
 const createErrors = new Map<CreateField, string>();
@@ -165,6 +166,15 @@ const setDashboardMetricsState = (state: 'loading' | 'empty' | 'error' | 'ready'
         ? 'Initiative metrics could not be loaded.'
         : '';
 };
+
+const showDashboardNotification = (message: string) => {
+  if (!dashboardMetricsState) return;
+  dashboardMetricsState.dataset.state = 'success';
+  dashboardMetricsState.textContent = message;
+  dashboardMetricsState.removeAttribute('hidden');
+};
+
+const scrollToPageTop = () => window.scrollTo({ top: 0, behavior: 'auto' });
 
 const resetDashboardMetrics = () => {
   dashboardMetrics.total && (dashboardMetrics.total.textContent = '—');
@@ -378,6 +388,11 @@ const setStatusFormVisibility = (isVisible: boolean) => {
   openStatusButton?.toggleAttribute('hidden', isVisible);
 };
 
+const clearStatusReason = () => {
+  const reasonField = statusForm?.elements.namedItem('reason');
+  if (reasonField instanceof HTMLTextAreaElement || reasonField instanceof HTMLInputElement) reasonField.value = '';
+};
+
 const clearStatusFeedback = () => {
   statusErrors.clear();
   statusValidationSummary?.setAttribute('hidden', '');
@@ -534,6 +549,7 @@ const showList = () => {
   setStatusFormVisibility(false);
   clearStatusFeedback();
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Overview'));
+  scrollToPageTop();
 };
 
 const showEmployeeRoleAdmin = () => {
@@ -567,6 +583,7 @@ const showCreate = () => {
   listViewElements.forEach((element) => { element.hidden = true; });
   createView?.removeAttribute('hidden');
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Create initiative'));
+  scrollToPageTop();
   createForm?.querySelector<HTMLInputElement>('input, select, textarea')?.focus();
 };
 
@@ -598,6 +615,7 @@ const showEdit = () => {
   createForm.querySelector<HTMLElement>('[data-submit-label]')?.replaceChildren(document.createTextNode('Save changes'));
   clearCreateFeedback();
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Edit initiative'));
+  scrollToPageTop();
   createForm.querySelector<HTMLInputElement>('[name="initiativeName"]')?.focus();
 };
 
@@ -690,6 +708,7 @@ const showDetail = (initiativeId: string) => {
   detailView?.removeAttribute('hidden');
   setDetailState('loading');
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Initiative detail'));
+  scrollToPageTop();
   window.dispatchEvent(new CustomEvent<string>('rayfin:initiative-selected', { detail: selectedInitiativeId }));
 };
 
@@ -802,7 +821,8 @@ window.addEventListener('rayfin:create-initiative-result', (event) => {
     detailFeedback.textContent = confirmation;
     detailFeedback.removeAttribute('hidden');
   }
-  showDetail(result.result.id);
+  showList();
+  showDashboardNotification(confirmation);
 });
 
 window.addEventListener('rayfin:update-initiative-result', (event) => {
@@ -820,18 +840,22 @@ window.addEventListener('rayfin:update-initiative-result', (event) => {
     detailFeedback.textContent = 'Initiative was updated successfully.';
     detailFeedback.removeAttribute('hidden');
   }
-  showDetail(result.result.id);
+  showList();
+  showDashboardNotification('Initiative was updated successfully.');
 });
 
 openStatusButton?.addEventListener('click', () => {
   clearStatusFeedback();
+  clearStatusReason();
   setStatusFormVisibility(true);
+  scrollToPageTop();
   if (statusSelect && currentDetailStatus) statusSelect.value = currentDetailStatus;
   statusSelect?.focus();
 });
 
 statusCancelButton?.addEventListener('click', () => {
   setStatusFormVisibility(false);
+  clearStatusReason();
   clearStatusFeedback();
 });
 
@@ -881,6 +905,7 @@ window.addEventListener('rayfin:status-change-result', (event) => {
     return;
   }
   setStatusFormVisibility(false);
+  clearStatusReason();
   const confirmation = result.result.noOp
     ? 'The Initiative was already at that status. No change was made.'
     : `Initiative status changed to ${result.result.initiative.status}.`;
@@ -889,6 +914,8 @@ window.addEventListener('rayfin:status-change-result', (event) => {
     detailFeedback.textContent = confirmation;
     detailFeedback.removeAttribute('hidden');
   }
+  showList();
+  showDashboardNotification(confirmation);
 });
 
 window.addEventListener('rayfin:status-history-loading', () => setHistoryState('loading'));
@@ -1106,3 +1133,7 @@ filterButtons.forEach((button) => {
 searchInput?.addEventListener('input', applyFilters);
 mobileMenu?.addEventListener('click', () => sidebar?.classList.toggle('open'));
 document.querySelectorAll('.sidebar a').forEach((link) => link.addEventListener('click', () => sidebar?.classList.remove('open')));
+document.querySelector<HTMLAnchorElement>('.workplans-panel .table-heading a[href="#workplans"]')?.addEventListener('click', (event) => {
+  event.preventDefault();
+  workplansPanel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
