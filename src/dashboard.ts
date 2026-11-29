@@ -9,9 +9,11 @@ const sidebar = document.querySelector<HTMLElement>('.sidebar');
 const workplanRows = document.querySelector<HTMLTableSectionElement>('#workplan-rows');
 const listViewElements = [...document.querySelectorAll<HTMLElement>('[data-list-view]')];
 const detailView = document.querySelector<HTMLElement>('#initiative-detail');
+const detailHeading = document.querySelector<HTMLElement>('#initiative-detail .detail-heading');
 const detailState = document.querySelector<HTMLElement>('#initiative-detail-state');
 const detailBackButton = document.querySelector<HTMLButtonElement>('[data-back-to-list]');
 const createView = document.querySelector<HTMLElement>('#initiative-create');
+const editHeading = document.querySelector<HTMLElement>('#initiative-create .create-heading');
 const adminView = document.querySelector<HTMLElement>('#employee-role-admin');
 const userRoleView = document.querySelector<HTMLElement>('#user-role-admin');
 const adminState = document.querySelector<HTMLElement>('#employee-role-state');
@@ -174,7 +176,9 @@ const showDashboardNotification = (message: string) => {
   dashboardMetricsState.removeAttribute('hidden');
 };
 
-const scrollToPageTop = () => window.scrollTo({ top: 0, behavior: 'auto' });
+const scrollToContainer = (container: HTMLElement | null) => {
+  container?.scrollIntoView({ behavior: 'auto', block: 'start' });
+};
 
 const resetDashboardMetrics = () => {
   dashboardMetrics.total && (dashboardMetrics.total.textContent = '—');
@@ -536,6 +540,7 @@ const renderDetail = (initiative: Initiative) => {
   setDetailField('createdBy', formatAuditIdentity(initiative.createdBy));
   setDetailField('updatedBy', formatAuditIdentity(initiative.updatedBy));
   setDetailState('ready');
+  scrollToContainer(detailHeading);
 };
 
 const showList = () => {
@@ -549,7 +554,6 @@ const showList = () => {
   setStatusFormVisibility(false);
   clearStatusFeedback();
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Overview'));
-  scrollToPageTop();
 };
 
 const showEmployeeRoleAdmin = () => {
@@ -583,7 +587,7 @@ const showCreate = () => {
   listViewElements.forEach((element) => { element.hidden = true; });
   createView?.removeAttribute('hidden');
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Create initiative'));
-  scrollToPageTop();
+  scrollToContainer(createView);
   createForm?.querySelector<HTMLInputElement>('input, select, textarea')?.focus();
 };
 
@@ -615,8 +619,8 @@ const showEdit = () => {
   createForm.querySelector<HTMLElement>('[data-submit-label]')?.replaceChildren(document.createTextNode('Save changes'));
   clearCreateFeedback();
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Edit initiative'));
-  scrollToPageTop();
-  createForm.querySelector<HTMLInputElement>('[name="initiativeName"]')?.focus();
+  scrollToContainer(editHeading);
+  createForm.querySelector<HTMLInputElement>('[name="initiativeName"]')?.focus({ preventScroll: true });
 };
 
 const setSavingState = (isSaving: boolean) => {
@@ -708,7 +712,6 @@ const showDetail = (initiativeId: string) => {
   detailView?.removeAttribute('hidden');
   setDetailState('loading');
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Initiative detail'));
-  scrollToPageTop();
   window.dispatchEvent(new CustomEvent<string>('rayfin:initiative-selected', { detail: selectedInitiativeId }));
 };
 
@@ -848,9 +851,9 @@ openStatusButton?.addEventListener('click', () => {
   clearStatusFeedback();
   clearStatusReason();
   setStatusFormVisibility(true);
-  scrollToPageTop();
   if (statusSelect && currentDetailStatus) statusSelect.value = currentDetailStatus;
-  statusSelect?.focus();
+  scrollToContainer(statusPanel);
+  statusSelect?.focus({ preventScroll: true });
 });
 
 statusCancelButton?.addEventListener('click', () => {

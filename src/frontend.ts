@@ -401,10 +401,11 @@ const setAuthState = (state: AuthState) => {
 const renderUser = (session: RayfinSession) => {
   if (!session.user || !userName || !userRole || !userInitials || !greeting) return;
   const name = displayNameFromUser(session.user);
+  const firstName = name.split(/\s+/u)[0] ?? name;
   userName.textContent = name;
   userRole.textContent = session.user.role || 'Authenticated user';
   userInitials.textContent = initialsFromName(name);
-  greeting.textContent = `Good morning, ${name}.`;
+  greeting.textContent = `Kia ora ${firstName}`;
 };
 
 const signIn = async () => {
