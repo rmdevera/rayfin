@@ -30,6 +30,18 @@ export type AppFunctionsSchema = {
 		input: { employeeRoleRecordId: string };
 		output: EmployeeRoleOutput;
 	};
+	importUatPilotInitiative: {
+		input: { initiativeId: string };
+		output: {
+			initiativeId: string;
+			initiativeName: string;
+			status: 'created' | 'skipped' | 'failed';
+			warningCount: number;
+			warnings: string[];
+			id?: string;
+			error?: string;
+		};
+	};
 	bootstrapAdministrator: {
 		input: Record<string, never>;
 		output: {

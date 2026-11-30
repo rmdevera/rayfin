@@ -3,6 +3,7 @@ import {
 	UserDataFunctions,
 	type RayfinContext,
 } from '@microsoft/fabric-user-data-functions';
+import { uatPilotPayloadById, type UatPilotPayload } from './uat_pilot.js';
 
 type IdentifierRecord = { id: string };
 type InitiativeRecord = IdentifierRecord & {
@@ -1264,18 +1265,63 @@ udf.func(
 	[],
 );
 
+async function createInitiativeRecord(
+	input: InitiativeCreateInput,
+	context: RayfinContext<IdentifierDataSchema>,
+): Promise<InitiativeRecord> {
+	const caller = await authorizeWrite(context, 'Initiative', 'Create');
+	const classification = validateInitiativeInput(input, { requireIdentifier: true });
+	const timestamp = new Date();
+	return context.getDataClient().Initiative.create({
+		...input,
+		...classification,
+		...auditFields(auditActor(caller), timestamp),
+	});
+}
+
+function getUatPilotWarnings(payload: UatPilotPayload): string[] {
+	const warnings = ['expectedBenefits uses the explicit UAT placeholder and requires business confirmation.'];
+	if (payload.initiativeId === 'PRJ-913' || payload.initiativeId === 'PRJ-914' || payload.initiativeId === 'PRJ-915') {
+		warnings.push('changeDescription placeholder requires business review.');
+	}
+	if (!payload.commissionedDate) warnings.push('CommissionedDate is blank.');
+	if (!payload.closureDate) warnings.push('ClosureDate is blank.');
+	if ((payload.status === 'Active' || payload.status === 'On-hold') && payload.closureDate) warnings.push(`${payload.status} record has a ClosureDate.`);
+	return warnings;
+}
+
+udf.func(
+	'importUatPilotInitiative',
+	async (initiativeId: string, context: RayfinContext<IdentifierDataSchema>) => {
+		const payload = uatPilotPayloadById.get(initiativeId);
+		if (!payload) reject('initiativeId must identify one of the approved UAT pilot records.');
+		await authorizeWrite(context, 'Initiative', 'Create');
+		const existing = await context.getDataClient().Initiative
+			.select(['id', 'initiativeId', 'status'])
+			.where({ initiativeId: { eq: payload.initiativeId } })
+			.first(1)
+			.execute();
+		const warnings = getUatPilotWarnings(payload);
+		if (existing[0]) {
+			return { initiativeId: payload.initiativeId, initiativeName: payload.initiativeName, status: 'skipped' as const, warningCount: warnings.length, warnings };
+		}
+		try {
+			const result = await createInitiativeRecord({
+				...payload,
+				commissionedDate: payload.commissionedDate ? new Date(payload.commissionedDate) : undefined,
+				closureDate: payload.closureDate ? new Date(payload.closureDate) : undefined,
+			}, context);
+			return { initiativeId: payload.initiativeId, initiativeName: payload.initiativeName, status: 'created' as const, warningCount: warnings.length, warnings, id: result.id };
+		} catch (error) {
+			return { initiativeId: payload.initiativeId, initiativeName: payload.initiativeName, status: 'failed' as const, warningCount: warnings.length, warnings, error: error instanceof Error ? error.message : String(error) };
+		}
+	},
+	[],
+);
+
 udf.func(
 	'createInitiative',
-	async (input: InitiativeCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeRecord> => {
-		const caller = await authorizeWrite(context, 'Initiative', 'Create');
-		const classification = validateInitiativeInput(input, { requireIdentifier: true });
-		const timestamp = new Date();
-		return context.getDataClient().Initiative.create({
-			...input,
-			...classification,
-			...auditFields(auditActor(caller), timestamp),
-		});
-	},
+	async (input: InitiativeCreateInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeRecord> => createInitiativeRecord(input, context),
 	[],
 );
 

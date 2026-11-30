@@ -28,6 +28,14 @@ const userRoleForm = document.querySelector<HTMLFormElement>('#user-role-form');
 const userRoleFeedback = document.querySelector<HTMLElement>('#user-role-feedback');
 const userRoleSearch = document.querySelector<HTMLInputElement>('#user-role-search');
 const userRoleNavButton = document.querySelector<HTMLButtonElement>('[data-open-user-role-admin]');
+const uatImportView = document.querySelector<HTMLElement>('#uat-import');
+const uatImportNavButton = document.querySelector<HTMLButtonElement>('[data-open-uat-import]');
+const uatImportBackButton = document.querySelector<HTMLButtonElement>('[data-back-to-overview-uat-import]');
+const uatImportRunButton = document.querySelector<HTMLButtonElement>('[data-run-uat-import]');
+const uatImportState = document.querySelector<HTMLElement>('#uat-import-state');
+const uatImportProgress = document.querySelector<HTMLElement>('#uat-import-progress');
+const uatImportSummary = document.querySelector<HTMLElement>('#uat-import-summary');
+const uatImportRows = document.querySelector<HTMLTableSectionElement>('#uat-import-rows');
 const userRoleBackButton = document.querySelector<HTMLButtonElement>('[data-back-to-overview-user-role]');
 const createForm = document.querySelector<HTMLFormElement>('#initiative-create-form');
 const createCancelButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-cancel-create]')];
@@ -86,6 +94,8 @@ let employeeRoleState: EmployeeRole[] = [];
 type UserRole = AppFunctionsSchema['listUserRoles']['output'][number];
 let userRoleState: UserRole[] = [];
 let currentUserRole = '';
+type UatImportResult = AppFunctionsSchema['importUatPilotInitiative']['output'];
+let uatImportResults: UatImportResult[] = [];
 
 type CreateField =
   | 'initiativeId'
@@ -553,6 +563,7 @@ const showList = () => {
   createView?.setAttribute('hidden', '');
   adminView?.setAttribute('hidden', '');
   userRoleView?.setAttribute('hidden', '');
+  uatImportView?.setAttribute('hidden', '');
   listViewElements.forEach((element) => { element.hidden = false; });
   detailFeedback?.setAttribute('hidden', '');
   setStatusFormVisibility(false);
@@ -564,6 +575,7 @@ const showEmployeeRoleAdmin = () => {
   listViewElements.forEach((element) => { element.hidden = true; });
   detailView?.setAttribute('hidden', '');
   createView?.setAttribute('hidden', '');
+  uatImportView?.setAttribute('hidden', '');
   adminView?.removeAttribute('hidden');
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Employee roles'));
 };
@@ -572,9 +584,20 @@ const showUserRoleAdmin = () => {
   listViewElements.forEach((element) => { element.hidden = true; });
   detailView?.setAttribute('hidden', '');
   createView?.setAttribute('hidden', '');
+  uatImportView?.setAttribute('hidden', '');
   adminView?.setAttribute('hidden', '');
   userRoleView?.removeAttribute('hidden');
   document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('User roles'));
+};
+
+const showUatImport = () => {
+  listViewElements.forEach((element) => { element.hidden = true; });
+  detailView?.setAttribute('hidden', '');
+  createView?.setAttribute('hidden', '');
+  adminView?.setAttribute('hidden', '');
+  userRoleView?.setAttribute('hidden', '');
+  uatImportView?.removeAttribute('hidden');
+  document.querySelector('.breadcrumbs strong')?.replaceChildren(document.createTextNode('Import UAT pilot'));
 };
 
 const showCreate = () => {
@@ -1057,6 +1080,15 @@ window.addEventListener('rayfin:user-roles-error', () => {
 adminNavButton?.addEventListener('click', showEmployeeRoleAdmin);
 adminBackButton?.addEventListener('click', showList);
 userRoleNavButton?.addEventListener('click', showUserRoleAdmin);
+uatImportNavButton?.addEventListener('click', showUatImport);
+uatImportBackButton?.addEventListener('click', showList);
+uatImportRunButton?.addEventListener('click', () => {
+  if (!window.confirm('Run the PRJ-910 to PRJ-919 UAT pilot import? Existing records will be skipped.')) return;
+  uatImportResults = [];
+  if (uatImportRows) uatImportRows.replaceChildren();
+  if (uatImportSummary) { uatImportSummary.hidden = true; uatImportSummary.textContent = ''; }
+  window.dispatchEvent(new CustomEvent('rayfin:uat-import-request'));
+});
 userRoleBackButton?.addEventListener('click', showList);
 adminRows?.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-employee-role-id]');
@@ -1130,7 +1162,39 @@ window.addEventListener('rayfin:initiative-detail-loaded', (event) => {
 window.addEventListener('rayfin:initiative-detail-error', () => setDetailState('error'));
 window.addEventListener('rayfin:current-user-role', (event) => {
   currentUserRole = (event as CustomEvent<string>).detail;
+  uatImportNavButton?.toggleAttribute('hidden', currentUserRole !== 'Portfolio Administrator');
   if (currentDetailInitiative) renderDetail(currentDetailInitiative);
+});
+window.addEventListener('rayfin:uat-import-started', (event) => {
+  const total = (event as CustomEvent<{ total: number }>).detail.total;
+  if (uatImportRunButton) uatImportRunButton.disabled = true;
+  if (uatImportState) uatImportState.textContent = `Importing 0 of ${total} pilot records...`;
+  if (uatImportProgress) uatImportProgress.setAttribute('value', '0');
+});
+window.addEventListener('rayfin:uat-import-progress', (event) => {
+  const result = (event as CustomEvent<UatImportResult>).detail;
+  uatImportResults.push(result);
+  if (!uatImportRows) return;
+  const row = document.createElement('tr');
+  row.append(createCell(result.initiativeId), createCell(result.initiativeName), createCell(result.status), createCell(String(result.warningCount)), createCell(result.error ?? ''));
+  uatImportRows.append(row);
+});
+window.addEventListener('rayfin:uat-import-step', (event) => {
+  const { completed, total } = (event as CustomEvent<{ completed: number; total: number }>).detail;
+  if (uatImportState) uatImportState.textContent = `Importing ${completed} of ${total} pilot records...`;
+  if (uatImportProgress) uatImportProgress.setAttribute('value', String(completed));
+});
+window.addEventListener('rayfin:uat-import-complete', () => {
+  const successCount = uatImportResults.filter((result) => result.status === 'created').length;
+  const skippedCount = uatImportResults.filter((result) => result.status === 'skipped').length;
+  const warningCount = uatImportResults.reduce((total, result) => total + result.warningCount, 0);
+  const failedCount = uatImportResults.filter((result) => result.status === 'failed').length;
+  if (uatImportRunButton) uatImportRunButton.disabled = false;
+  if (uatImportState) uatImportState.textContent = failedCount ? 'UAT pilot import completed with failures.' : 'UAT pilot import completed.';
+  if (uatImportSummary) {
+    uatImportSummary.textContent = `Created: ${successCount} · Skipped: ${skippedCount} · Warnings: ${warningCount} · Failed: ${failedCount}`;
+    uatImportSummary.hidden = false;
+  }
 });
 archiveInitiativeButton?.addEventListener('click', () => {
   if (!currentDetailInitiative || !window.confirm('Archive this Initiative? Its history will be preserved.')) return;

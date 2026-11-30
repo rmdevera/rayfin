@@ -295,6 +295,7 @@ function createReport(summary) {
     `- Existing active records skipped: **${summary.recordsSkippedExisting}**`,
     `- Existing archived records skipped: **${summary.recordsSkippedArchived}**`,
     `- changeDescription placeholder warnings: **${summary.changeDescriptionPlaceholderCount}**`,
+    `- expectedBenefits placeholder warnings: **${summary.expectedBenefitsPlaceholderCount}**`,
     '',
     ...(summary.idMapping.length ? [
       '## Source to UAT Identifier Mapping',
@@ -308,6 +309,7 @@ function createReport(summary) {
     '',
     summary.validationFailures.length ? summary.validationFailures.map((item) => `- ${item}`).join('\n') : '- None',
     section('changeDescription Placeholder Warnings', summary.changeDescriptionPlaceholderWarnings),
+    section('Expected Benefits Placeholder Warnings', summary.expectedBenefitsPlaceholderWarnings.map((item) => `${item.uatInitiativeId} | ${item.initiativeName}`)),
     section('Mapping Warnings', summary.mappingWarnings),
     section('Classification Warnings', summary.classificationWarnings),
     section('Date and Lifecycle Warnings', summary.dateWarnings),
@@ -360,6 +362,13 @@ async function main() {
   const changeDescriptionPlaceholderWarnings = records
     .filter((record) => record.changeDescriptionPlaceholderApplied)
     .map((record) => `${record.initiativeId}: ${changeDescriptionPlaceholder}`);
+  const expectedBenefitsPlaceholderWarnings = records
+    .filter((record) => record.payload.expectedBenefits === expectedBenefitsPlaceholder)
+    .map((record) => ({
+      sourceInitiativeId: record.initiativeId,
+      uatInitiativeId: record.payload.initiativeId,
+      initiativeName: record.payload.initiativeName,
+    }));
   const summary = {
     mode: options.mode,
     pilotMode: options.uat ? 'uat' : 'production',
@@ -376,6 +385,8 @@ async function main() {
     idMapping: options.uat ? records.map((record) => ({ sourceId: record.initiativeId, uatId: record.uatInitiativeId, status: record.payload.status, initiativeName: record.payload.initiativeName })) : [],
     changeDescriptionPlaceholderCount: changeDescriptionPlaceholderWarnings.length,
     changeDescriptionPlaceholderWarnings,
+    expectedBenefitsPlaceholderCount: expectedBenefitsPlaceholderWarnings.length,
+    expectedBenefitsPlaceholderWarnings,
     validationFailures,
     mappingWarnings: [...mappingWarnings, ...records.flatMap((record) => record.warnings.filter((warning) => /Normalized|placeholder/iu.test(warning) && !warning.startsWith('changeDescription placeholder assigned')).map((warning) => `${record.initiativeId}: ${warning}`))],
     classificationWarnings,

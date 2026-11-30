@@ -12,6 +12,7 @@
 - Existing active records skipped: **0**
 - Existing archived records skipped: **0**
 - changeDescription placeholder warnings: **3**
+- expectedBenefits placeholder warnings: **10**
 
 ## Source to UAT Identifier Mapping
 
@@ -37,6 +38,20 @@
 - PRJ-012: Legacy Projects_Core record imported for UAT. Expected Change to be Delivered was not available in the source data and requires business review.
 - PRJ-014: Legacy Projects_Core record imported for UAT. Expected Change to be Delivered was not available in the source data and requires business review.
 - PRJ-015: Legacy Projects_Core record imported for UAT. Expected Change to be Delivered was not available in the source data and requires business review.
+
+
+### Expected Benefits Placeholder Warnings
+
+- PRJ-910 | [UAT] Sexual Harrassment Elimination Response
+- PRJ-911 | [UAT] HRQMS - Phase 2
+- PRJ-912 | [UAT] End2End
+- PRJ-913 | [UAT] People Plan Refresh
+- PRJ-914 | [UAT] Functional Planning
+- PRJ-915 | [UAT] B22 Closure
+- PRJ-916 | [UAT] New Code of Conduct
+- PRJ-917 | [UAT] Kōrero Whakawhanke P2
+- PRJ-918 | [UAT] Learning Approach
+- PRJ-919 | [UAT] Staff Awards & Recognition System
 
 
 ### Mapping Warnings

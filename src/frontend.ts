@@ -41,6 +41,7 @@ type StatusChangeResult =
 type ArchiveResult =
   | { success: true; result: AppFunctionsSchema['archiveInitiative']['output'] }
   | { success: false; error: { message: string; code?: string } };
+type UatImportResult = AppFunctionsSchema['importUatPilotInitiative']['output'];
 
 type EmployeeRoleResult =
   | { success: true; result: AppFunctionsSchema['grantEmployeeRole']['output'] | AppFunctionsSchema['revokeEmployeeRole']['output'] }
@@ -336,6 +337,33 @@ window.addEventListener('rayfin:archive-initiative-request', (event) => {
       console.error('Failed to archive Initiative', error);
       window.dispatchEvent(new CustomEvent<ArchiveResult>('rayfin:archive-initiative-result', { detail: { success: false, error: describeFunctionError(error) } }));
     }
+  })();
+});
+
+window.addEventListener('rayfin:uat-import-request', () => {
+  void (async () => {
+    const initiativeIds = Array.from({ length: 10 }, (_, index) => `PRJ-${910 + index}`);
+    window.dispatchEvent(new CustomEvent('rayfin:uat-import-started', { detail: { total: initiativeIds.length } }));
+    for (const [index, initiativeId] of initiativeIds.entries()) {
+      try {
+        const result = await invokeObjectInputFunction(client.functions.importUatPilotInitiative, { initiativeId });
+        window.dispatchEvent(new CustomEvent<UatImportResult>('rayfin:uat-import-progress', { detail: result }));
+      } catch (error) {
+        window.dispatchEvent(new CustomEvent<UatImportResult>('rayfin:uat-import-progress', {
+          detail: {
+            initiativeId,
+            initiativeName: initiativeId,
+            status: 'failed',
+            warningCount: 0,
+            warnings: [],
+            error: describeFunctionError(error).message,
+          },
+        }));
+      }
+      window.dispatchEvent(new CustomEvent('rayfin:uat-import-step', { detail: { completed: index + 1, total: initiativeIds.length } }));
+    }
+    window.dispatchEvent(new CustomEvent('rayfin:uat-import-complete'));
+    await loadInitiatives();
   })();
 });
 
