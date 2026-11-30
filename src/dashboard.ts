@@ -38,6 +38,7 @@ const createSubmitButton = createForm?.querySelector<HTMLButtonElement>('[data-c
 const detailFeedback = document.querySelector<HTMLElement>('#initiative-operation-feedback');
 const editInitiativeButton = document.querySelector<HTMLButtonElement>('[data-edit-initiative]');
 const openStatusButton = document.querySelector<HTMLButtonElement>('[data-open-status-change]');
+const archiveInitiativeButton = document.querySelector<HTMLButtonElement>('[data-archive-initiative]');
 const statusPanel = document.querySelector<HTMLElement>('#status-change-panel');
 const statusForm = document.querySelector<HTMLFormElement>('#initiative-status-form');
 const statusSelect = document.querySelector<HTMLSelectElement>('#status-change-value');
@@ -84,6 +85,7 @@ type EmployeeRole = AppFunctionsSchema['listEmployeeRoles']['output'][number];
 let employeeRoleState: EmployeeRole[] = [];
 type UserRole = AppFunctionsSchema['listUserRoles']['output'][number];
 let userRoleState: UserRole[] = [];
+let currentUserRole = '';
 
 type CreateField =
   | 'initiativeId'
@@ -520,6 +522,8 @@ const renderDetail = (initiative: Initiative) => {
   setDetailField('initiativeId', formatText(initiative.initiativeId));
   setDetailField('initiativeName', formatText(initiative.initiativeName));
   setDetailStatus(initiative.status);
+  const isAdministrator = currentUserRole === 'Portfolio Administrator';
+  archiveInitiativeButton?.toggleAttribute('hidden', !isAdministrator || initiative.status === 'Archived');
   setDetailField('type', formatText(initiative.type));
   setDetailField('currentStage', formatText(initiative.currentStage));
   setDetailField('changeScale', formatText(initiative.changeScale));
@@ -1124,6 +1128,25 @@ window.addEventListener('rayfin:initiative-detail-loaded', (event) => {
   else setDetailState('not-found');
 });
 window.addEventListener('rayfin:initiative-detail-error', () => setDetailState('error'));
+window.addEventListener('rayfin:current-user-role', (event) => {
+  currentUserRole = (event as CustomEvent<string>).detail;
+  if (currentDetailInitiative) renderDetail(currentDetailInitiative);
+});
+archiveInitiativeButton?.addEventListener('click', () => {
+  if (!currentDetailInitiative || !window.confirm('Archive this Initiative? Its history will be preserved.')) return;
+  archiveInitiativeButton.disabled = true;
+  window.dispatchEvent(new CustomEvent('rayfin:archive-initiative-request', {
+    detail: { initiativeRecordId: currentDetailInitiative.id, reason: 'Archived by Portfolio Administrator.' },
+  }));
+});
+window.addEventListener('rayfin:archive-initiative-result', (event) => {
+  const result = (event as CustomEvent<{ success: boolean; error?: { message: string } }>).detail;
+  if (archiveInitiativeButton) archiveInitiativeButton.disabled = false;
+  if (detailFeedback) {
+    detailFeedback.textContent = result.success ? 'Initiative archived. History and audit data were preserved.' : result.error?.message ?? 'Initiative archive failed.';
+    detailFeedback.removeAttribute('hidden');
+  }
+});
 detailBackButton?.addEventListener('click', showList);
 
 filterButtons.forEach((button) => {

@@ -5,6 +5,11 @@ import XLSX from 'xlsx';
 import { RayfinServerClient } from '@microsoft/rayfin-client';
 
 const PILOT_LIMIT = 10;
+// Sorted ascending so the PRJ-910+ mapping is deterministic.
+const UAT_PILOT_SOURCE_IDS = ['PRJ-001', 'PRJ-003', 'PRJ-005', 'PRJ-012', 'PRJ-014', 'PRJ-015', 'PRJ-017', 'PRJ-032', 'PRJ-070', 'PRJ-091'];
+const UAT_ID_START = 910;
+const UAT_NAME_PREFIX = '[UAT] ';
+const reservedUatIdPattern = /^PRJ-9\d{2}$/u;
 const DEFAULT_INPUT = 'PC_Workplan_Dataset.xlsx';
 const DEFAULT_REPORT = 'Pilot-Import-Report.md';
 const DEFAULT_MANIFEST = '.temp/projects-core-pilot-manifest.json';
@@ -59,16 +64,17 @@ const expectedBenefitsPlaceholder = 'UAT pilot placeholder: expected benefits re
 const changeDescriptionPlaceholder = 'Legacy Projects_Core record imported for UAT. Expected Change to be Delivered was not available in the source data and requires business review.';
 
 function parseArguments(argumentsList) {
-  const options = { mode: 'dry-run', input: DEFAULT_INPUT, report: DEFAULT_REPORT, manifest: DEFAULT_MANIFEST };
+  const options = { mode: 'dry-run', uat: false, input: DEFAULT_INPUT, report: DEFAULT_REPORT, manifest: DEFAULT_MANIFEST };
   for (const argument of argumentsList) {
-    if (argument === '--dry-run') options.mode = 'dry-run';
+    if (argument === '--uat-pilot') options.uat = true;
+    else if (argument === '--dry-run') options.mode = 'dry-run';
     else if (argument === '--import') options.mode = 'import';
     else if (argument === '--rollback') options.mode = 'rollback';
     else if (argument.startsWith('--input=')) options.input = argument.slice('--input='.length);
     else if (argument.startsWith('--report=')) options.report = argument.slice('--report='.length);
     else if (argument.startsWith('--manifest=')) options.manifest = argument.slice('--manifest='.length);
     else if (argument === '--help') {
-      console.log('Usage: node scripts/import-projects-core-pilot.mjs [--dry-run|--import|--rollback] [--input=FILE] [--report=FILE] [--manifest=FILE]');
+      console.log('Usage: node scripts/import-projects-core-pilot.mjs [--dry-run|--import|--rollback] [--uat-pilot] [--input=FILE] [--report=FILE] [--manifest=FILE]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${argument}`);
@@ -143,7 +149,7 @@ function buildEnrichment(workbook, warnings) {
   return { descriptions, alignments, outcomes, allFields };
 }
 
-function validateAndTransform(row, rowNumber, enrichment) {
+function validateAndTransform(row, rowNumber, enrichment, uatInitiativeId) {
   const errors = [];
   const warnings = [];
   const read = (index) => row[index];
@@ -176,13 +182,22 @@ function validateAndTransform(row, rowNumber, enrichment) {
     changeDescription: sourceChangeDescription || changeDescriptionPlaceholder,
     expectedBenefits: expectedBenefitsPlaceholder,
   };
+  if (uatInitiativeId) {
+    payload.initiativeId = uatInitiativeId;
+    payload.initiativeName = `${UAT_NAME_PREFIX}${initiativeName}`;
+  }
   if (changeDescriptionPlaceholderApplied) {
     warnings.push(`changeDescription placeholder assigned for ${initiativeId}: ${changeDescriptionPlaceholder}`);
   }
 
   if (!initiativeId) errors.push('ProjectID is required.');
   else if (!/^PRJ-\d{3}$/u.test(initiativeId)) errors.push(`ProjectID must match PRJ-###: ${initiativeId}.`);
-  for (const [field, value] of Object.entries({ initiativeName, businessOwner, lead })) {
+  if (uatInitiativeId) {
+    if (!reservedUatIdPattern.test(payload.initiativeId)) errors.push(`UAT pilot mode only allows PRJ-9xx identifiers: ${payload.initiativeId}.`);
+  } else if (reservedUatIdPattern.test(initiativeId)) {
+    errors.push(`ProjectID ${initiativeId} is in the PRJ-900 to PRJ-999 range reserved for UAT pilot mode.`);
+  }
+  for (const [field, value] of Object.entries({ initiativeName: payload.initiativeName, businessOwner, lead })) {
     if (!value) errors.push(`${field} is required.`);
     if (value.length > 200) errors.push(`${field} exceeds 200 characters.`);
   }
@@ -220,10 +235,10 @@ function validateAndTransform(row, rowNumber, enrichment) {
   }
   if (payload.commissionedDate === undefined) delete payload.commissionedDate;
   if (payload.closureDate === undefined) delete payload.closureDate;
-  return { rowNumber, initiativeId, payload, errors, warnings, changeDescriptionPlaceholderApplied };
+  return { rowNumber, initiativeId, ...(uatInitiativeId ? { uatInitiativeId } : {}), payload, errors, warnings, changeDescriptionPlaceholderApplied };
 }
 
-function loadRows(inputPath) {
+function loadRows(inputPath, uat) {
   const workbook = XLSX.readFile(inputPath, { cellDates: false });
   const sheet = workbook.Sheets.Projects_Core;
   if (!sheet) throw new Error('Workbook does not contain a Projects_Core sheet.');
@@ -235,7 +250,13 @@ function loadRows(inputPath) {
   const populated = rows.slice(1).map((row, index) => ({ row, rowNumber: index + 2 }))
     .filter(({ row }) => normalizeText(row[0]));
   if (populated.length !== 103) throw new Error(`Expected 103 populated Projects_Core records; found ${populated.length}.`);
-  return { workbook, rows: populated.slice(0, PILOT_LIMIT) };
+  if (!uat) return { workbook, rows: populated.slice(0, PILOT_LIMIT) };
+  const selected = UAT_PILOT_SOURCE_IDS.map((sourceId) => {
+    const match = populated.find(({ row }) => normalizeText(row[0]) === sourceId);
+    if (!match) throw new Error(`UAT pilot source record ${sourceId} was not found in Projects_Core.`);
+    return match;
+  });
+  return { workbook, rows: selected };
 }
 
 function requiredEnvironment(name) {
@@ -261,15 +282,28 @@ function createReport(summary) {
     '# Projects_Core Pilot Import Report',
     '',
     `- Mode: **${summary.mode}**`,
+    `- Pilot mode: **${summary.pilotMode}**`,
     `- Source: \`${summary.input}\``,
-    `- Scope: first ${PILOT_LIMIT} populated ` + '`Projects_Core` records',
+    summary.pilotMode === 'uat'
+      ? `- Scope: ${summary.recordsProcessed} selected \`Projects_Core\` records mapped to the UAT-only range PRJ-900 to PRJ-999`
+      : `- Scope: first ${PILOT_LIMIT} populated ` + '`Projects_Core` records',
     `- Records processed: **${summary.recordsProcessed}**`,
     `- Records valid: **${summary.recordsValid}**`,
     `- Records rejected: **${summary.recordsRejected}**`,
     `- Records created: **${summary.recordsCreated}**`,
     `- Records skipped as existing: **${summary.recordsSkipped}**`,
+    `- Existing active records skipped: **${summary.recordsSkippedExisting}**`,
+    `- Existing archived records skipped: **${summary.recordsSkippedArchived}**`,
     `- changeDescription placeholder warnings: **${summary.changeDescriptionPlaceholderCount}**`,
     '',
+    ...(summary.idMapping.length ? [
+      '## Source to UAT Identifier Mapping',
+      '',
+      '| Source ID | UAT ID | Status | UAT name |',
+      '| --- | --- | --- | --- |',
+      ...summary.idMapping.map((item) => `| ${item.sourceId} | ${item.uatId} | ${item.status} | ${item.initiativeName} |`),
+      '',
+    ] : []),
     '## Validation Failures',
     '',
     summary.validationFailures.length ? summary.validationFailures.map((item) => `- ${item}`).join('\n') : '- None',
@@ -285,6 +319,14 @@ function createReport(summary) {
     '- Confirm audit fields were assigned by Rayfin to the authenticated import identity.',
     '- Confirm dashboard total and status counts equal the reconciled records.',
     '',
+    '### Import Reconciliation',
+    '',
+    '| initiativeId | status | action |',
+    '| --- | --- | --- |',
+    summary.reconciliation.length
+      ? summary.reconciliation.map((item) => `| ${item.initiativeId} | ${item.status} | ${item.action} |`).join('\n')
+      : '| None | Not queried in dry-run | validation-only |',
+    '',
     '## Rollback',
     '',
     'This importer does not issue delete operations. For a failed pilot, use the approved UAT dataset reset/removal procedure with the manifest IDs, or discard the isolated UAT target and create a fresh one. Do not retry successful rows blindly.',
@@ -299,7 +341,7 @@ async function main() {
     const created = (manifest.records ?? []).filter((record) => record.result?.status === 'created');
     console.log('No automatic deletion is available through the current Initiative contract.');
     console.log(`Use the approved UAT reset/removal procedure for ${created.length} created record(s):`);
-    console.log(created.map((record) => `- ${record.result.initiativeId ?? record.initiativeId} (Rayfin id: ${record.result.id})`).join('\n') || '- No created records recorded.');
+    console.log(created.map((record) => `- ${record.result.initiativeId ?? record.payload?.initiativeId ?? record.initiativeId} (Rayfin id: ${record.result.id})`).join('\n') || '- No created records recorded.');
     console.log('Do not retry successful rows blindly; retain the manifest as the rollback handoff.');
     return;
   }
@@ -307,10 +349,10 @@ async function main() {
   const reportPath = resolve(options.report);
   const manifestPath = resolve(options.manifest);
   const sourceHash = createHash('sha256').update(await readFile(inputPath)).digest('hex');
-  const { workbook, rows } = loadRows(inputPath);
+  const { workbook, rows } = loadRows(inputPath, options.uat);
   const mappingWarnings = [];
   const enrichment = buildEnrichment(workbook, mappingWarnings);
-  const records = rows.map(({ row, rowNumber }) => validateAndTransform(row, rowNumber, enrichment));
+  const records = rows.map(({ row, rowNumber }, index) => validateAndTransform(row, rowNumber, enrichment, options.uat ? `PRJ-${UAT_ID_START + index}` : undefined));
   const validationFailures = records.flatMap((record) => record.errors.map((error) => `${record.initiativeId || `row ${record.rowNumber}`}: ${error}`));
   const classificationWarnings = records.flatMap((record) => record.warnings.filter((warning) => /classification/iu.test(warning)).map((warning) => `${record.initiativeId}: ${warning}`));
   const dateWarnings = records.flatMap((record) => record.warnings.filter((warning) => /Date|date|Completed|Cancelled|Active|Backlog|On-hold/iu.test(warning)).map((warning) => `${record.initiativeId}: ${warning}`));
@@ -320,6 +362,7 @@ async function main() {
     .map((record) => `${record.initiativeId}: ${changeDescriptionPlaceholder}`);
   const summary = {
     mode: options.mode,
+    pilotMode: options.uat ? 'uat' : 'production',
     input: options.input,
     sourceHash,
     recordsProcessed: records.length,
@@ -327,6 +370,10 @@ async function main() {
     recordsRejected: records.length - validRecords.length,
     recordsCreated: 0,
     recordsSkipped: 0,
+    recordsSkippedExisting: 0,
+    recordsSkippedArchived: 0,
+    reconciliation: [],
+    idMapping: options.uat ? records.map((record) => ({ sourceId: record.initiativeId, uatId: record.uatInitiativeId, status: record.payload.status, initiativeName: record.payload.initiativeName })) : [],
     changeDescriptionPlaceholderCount: changeDescriptionPlaceholderWarnings.length,
     changeDescriptionPlaceholderWarnings,
     validationFailures,
@@ -340,21 +387,28 @@ async function main() {
     const accessToken = requiredEnvironment('RAYFIN_ACCESS_TOKEN');
     const configuration = await getClientConfiguration();
     const client = new RayfinServerClient({ ...configuration, accessToken });
-    const existing = await client.data.Initiative.select(['id', 'initiativeId']).where({ initiativeId: { in: validRecords.map((record) => record.initiativeId) } }).first(PILOT_LIMIT).execute();
-    const existingIds = new Set(existing.map((record) => record.initiativeId));
+    const existing = await client.data.Initiative.select(['id', 'initiativeId', 'status']).where({ initiativeId: { in: validRecords.map((record) => record.payload.initiativeId) } }).first(PILOT_LIMIT).execute();
+    const existingByInitiativeId = new Map(existing.map((record) => [record.initiativeId, record]));
     for (const record of validRecords) {
-      if (existingIds.has(record.initiativeId)) {
+      const existingRecord = existingByInitiativeId.get(record.payload.initiativeId);
+      if (existingRecord) {
+        const action = existingRecord.status === 'Archived' ? 'skipped-archived' : 'skipped-existing';
         summary.recordsSkipped += 1;
-        record.result = { status: 'skipped', reason: 'Already exists' };
+        if (action === 'skipped-archived') summary.recordsSkippedArchived += 1;
+        else summary.recordsSkippedExisting += 1;
+        summary.reconciliation.push({ initiativeId: record.payload.initiativeId, status: existingRecord.status, action });
+        record.result = { status: 'skipped', action, reason: 'Already exists' };
         continue;
       }
       try {
         const result = await client.functions.createInitiative.invoke({ input: record.payload });
         record.result = { status: 'created', id: result.id, initiativeId: result.initiativeId };
         summary.recordsCreated += 1;
+        summary.reconciliation.push({ initiativeId: record.payload.initiativeId, status: record.payload.status, action: 'created' });
       } catch (error) {
         record.result = { status: 'failed', error: error instanceof Error ? error.message : String(error) };
         summary.recordsRejected += 1;
+        summary.reconciliation.push({ initiativeId: record.payload.initiativeId, status: record.payload.status, action: 'failed' });
         summary.validationFailures.push(`${record.initiativeId}: import failed: ${record.result.error}`);
       }
     }

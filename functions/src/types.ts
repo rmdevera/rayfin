@@ -123,6 +123,33 @@ export type AppFunctionsSchema = {
 			};
 		};
 	};
+	archiveInitiative: {
+		input: { initiativeRecordId: string; reason?: string; notes?: string };
+		output: {
+			valid: true;
+			initiative: { id: string; initiativeId: string; status: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived' };
+			statusHistory?: {
+				id: string;
+				initiative_id: string;
+				oldStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
+				newStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
+				changedAt: string;
+				changedByObjectId: string;
+				changedByDisplayName: string;
+				changedByUPN: string;
+				reason?: string;
+				notes?: string;
+			};
+		};
+	};
+	deleteInitiative: {
+		input: { initiativeRecordId: string; confirmation: 'DELETE' };
+		output: {
+			valid: true;
+			initiativeId: string;
+			deleted: { StatusHistory: number; InitiativeAssignment: number; Dependency: number; MonthlyUpdate: number; StageHistory: number; Initiative: number };
+		};
+	};
 	createDependency: {
 		input: {
 			dependencyId: string;

@@ -547,13 +547,14 @@ test('missing role is denied even when the email has an assignment', async () =>
   );
 });
 
-test('Initiative and StatusHistory expose only the required mutation permissions', async () => {
+test('Initiative and StatusHistory keep direct mutation permissions restricted', async () => {
   const entitySource = await readFile(new URL('../../data/entities.ts', import.meta.url), 'utf8');
   const functionSource = await readFile(new URL('../src/function_app.ts', import.meta.url), 'utf8');
 
   assert.match(entitySource, /@authenticated\(\['create', 'read', 'update'\]\)\s+export class Initiative/);
   assert.match(entitySource, /@authenticated\(\['create', 'read'\]\)\s+export class StatusHistory/);
-  assert.doesNotMatch(functionSource, /StatusHistory\.(update|delete)\s*\(/);
+  assert.match(functionSource, /'deleteInitiative'/);
+  assert.match(functionSource, /StatusHistory\.delete\s*\(/);
 });
 
 test('Initiative permission does not expose delete', async () => {

@@ -38,6 +38,9 @@ type StatusChangeRequest = {
 type StatusChangeResult =
   | { success: true; result: AppFunctionsSchema['changeInitiativeStatus']['output'] }
   | { success: false; error: { message: string; code?: string } };
+type ArchiveResult =
+  | { success: true; result: AppFunctionsSchema['archiveInitiative']['output'] }
+  | { success: false; error: { message: string; code?: string } };
 
 type EmployeeRoleResult =
   | { success: true; result: AppFunctionsSchema['grantEmployeeRole']['output'] | AppFunctionsSchema['revokeEmployeeRole']['output'] }
@@ -122,7 +125,7 @@ const loadInitiatives = () => {
         .orderBy({ updatedAt: 'desc' })
         .first(100)
         .execute();
-      publishInitiatives(initiatives);
+      publishInitiatives(initiatives.filter((initiative) => initiative.status !== 'Archived'));
     } catch (error) {
       console.error('Failed to load Initiative records', error);
       setWorkplanState('error');
@@ -231,6 +234,21 @@ const invokeObjectInputFunction = async <TInput, TOutput>(
   input: TInput,
 ) => functionClient.invoke(({ input } as unknown) as TInput);
 
+const loadApplicationRole = () => {
+  void (async () => {
+    try {
+      const result = await invokeObjectInputFunction(client.functions.authorizeMvpAction, {
+        resource: 'Initiative',
+        action: 'Read',
+      });
+      window.dispatchEvent(new CustomEvent('rayfin:current-user-role', { detail: result.role }));
+    } catch (error) {
+      console.error('Failed to resolve application role', error);
+      window.dispatchEvent(new CustomEvent('rayfin:current-user-role', { detail: '' }));
+    }
+  })();
+};
+
 window.addEventListener('rayfin:create-initiative-request', (event) => {
   const { payload } = (event as CustomEvent<CreateInitiativeRequest>).detail;
   void (async () => {
@@ -303,6 +321,20 @@ window.addEventListener('rayfin:status-change-request', (event) => {
       window.dispatchEvent(new CustomEvent<StatusChangeResult>('rayfin:status-change-result', {
         detail: { success: false, error: describeFunctionError(error) },
       }));
+    }
+  })();
+});
+
+window.addEventListener('rayfin:archive-initiative-request', (event) => {
+  const { initiativeRecordId, reason, notes } = (event as CustomEvent<{ initiativeRecordId: string; reason?: string; notes?: string }>).detail;
+  void (async () => {
+    try {
+      const result = await invokeObjectInputFunction(client.functions.archiveInitiative, { initiativeRecordId, reason, notes });
+      await Promise.all([loadInitiatives(), loadInitiativeDetail(initiativeRecordId)]);
+      window.dispatchEvent(new CustomEvent<ArchiveResult>('rayfin:archive-initiative-result', { detail: { success: true, result } }));
+    } catch (error) {
+      console.error('Failed to archive Initiative', error);
+      window.dispatchEvent(new CustomEvent<ArchiveResult>('rayfin:archive-initiative-result', { detail: { success: false, error: describeFunctionError(error) } }));
     }
   })();
 });
@@ -420,6 +452,7 @@ const signIn = async () => {
     if (session?.isAuthenticated && session.user) {
       renderUser(session);
       setAuthState('authenticated');
+      loadApplicationRole();
       void loadInitiatives();
       loadEmployeeRoles();
       loadUserRoles();
@@ -439,6 +472,7 @@ client.auth.onSessionChange((session) => {
   if (session?.isAuthenticated && session.user) {
     renderUser(session);
     setAuthState('authenticated');
+    loadApplicationRole();
     void loadInitiatives();
     loadEmployeeRoles();
     loadUserRoles();
@@ -460,6 +494,7 @@ const initializeAuth = async () => {
     if (session?.isAuthenticated && session.user) {
       renderUser(session);
       setAuthState('authenticated');
+      loadApplicationRole();
       await loadInitiatives();
       loadEmployeeRoles();
       loadUserRoles();

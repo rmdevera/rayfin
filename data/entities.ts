@@ -40,7 +40,7 @@ export class Initiative implements AuditFields {
   @uuid() id!: string;
   @text({ max: 20, unique: true }) initiativeId!: string;
   @text({ max: 200 }) initiativeName!: string;
-  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed') status!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed', 'Archived') status!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
   @set('Change Initiative', 'Service Uplift') type!: 'Change Initiative' | 'Service Uplift';
   @set('Explore', 'Design', 'Deliver', 'Closure') currentStage!: 'Explore' | 'Design' | 'Deliver' | 'Closure';
   @set('Small', 'Medium', 'Large') changeScale!: 'Small' | 'Medium' | 'Large';
@@ -92,8 +92,8 @@ export class StatusHistory {
   @uuid() id!: string;
   @uuid() initiative_id!: string;
   @one(() => Initiative) initiative!: Initiative;
-  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed') oldStatus!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
-  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed') newStatus!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed', 'Archived') oldStatus!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
+  @set('Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed', 'Archived') newStatus!: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
   @date() changedAt!: Date;
   @text({ max: 200 }) changedByObjectId!: string;
   @text({ max: 200 }) changedByDisplayName!: string;

@@ -8,7 +8,7 @@ type IdentifierRecord = { id: string };
 type InitiativeRecord = IdentifierRecord & {
 	initiativeId: string;
 	initiativeName: string;
-	status: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+	status: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
 	type: 'Change Initiative' | 'Service Uplift';
 	currentStage: 'Explore' | 'Design' | 'Deliver' | 'Closure';
 	changeScale: 'Small' | 'Medium' | 'Large';
@@ -74,8 +74,8 @@ type MonthlyUpdateRecord = IdentifierRecord & {
 };
 type StatusHistoryRecord = IdentifierRecord & {
 	initiative_id: string;
-	oldStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
-	newStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed';
+	oldStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
+	newStatus: 'Backlog' | 'Active' | 'On-hold' | 'Cancelled' | 'Completed' | 'Archived';
 	changedAt: Date;
 	changedByObjectId: string;
 	changedByDisplayName: string;
@@ -248,11 +248,37 @@ type InitiativeStatusChangeInput = {
 	reason?: string;
 	notes?: string;
 };
+type InitiativeArchiveInput = {
+	initiativeRecordId: string;
+	reason?: string;
+	notes?: string;
+};
+type InitiativeDeleteInput = {
+	initiativeRecordId: string;
+	confirmation: 'DELETE';
+};
 type InitiativeStatusChangeResult = {
 	valid: true;
 	noOp: boolean;
 	initiative: InitiativeRecord;
 	statusHistory?: StatusHistoryRecord;
+};
+type InitiativeMutationResult = {
+	valid: true;
+	initiative: { id: string; initiativeId: string; status: InitiativeRecord['status'] };
+	statusHistory?: StatusHistoryRecord;
+};
+type InitiativeDeleteResult = {
+	valid: true;
+	initiativeId: string;
+	deleted: {
+		StatusHistory: number;
+		InitiativeAssignment: number;
+		Dependency: number;
+		MonthlyUpdate: number;
+		StageHistory: number;
+		Initiative: number;
+	};
 };
 type DependencyFields = Pick<DependencyRecord,
 	'dependencyId' | 'initiative_id' | 'target_initiative_id' | 'target_external_initiative_id'
@@ -298,7 +324,7 @@ const dependencyTypes = [
 const criticalities = ['Low', 'Medium', 'High', 'Blocking'] as const;
 const dependencyStatuses = ['Open', 'Resolved', 'Archived'] as const;
 const lifecycleStages = ['Explore', 'Design', 'Deliver', 'Closure'] as const;
-const initiativeStatuses = ['Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed'] as const;
+const initiativeStatuses = ['Backlog', 'Active', 'On-hold', 'Cancelled', 'Completed', 'Archived'] as const;
 const serviceCategories = [
 	'Manage Workforce Capacity',
 	'Build Workforce Capability',
@@ -1348,6 +1374,100 @@ export const changeInitiativeStatus = async (
 	});
 	return { valid: true, noOp: false, initiative, statusHistory };
 };
+
+const requirePortfolioAdministrator = (caller: AuthorizedWrite): void => {
+	if (!caller.roles.has('Portfolio Administrator')) {
+		reject('Archive and delete actions require the Portfolio Administrator role.');
+	}
+};
+
+udf.func(
+	'archiveInitiative',
+	async (input: InitiativeArchiveInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeMutationResult> => {
+		const caller = await authorizeWrite(context, 'Initiative', 'Archive', input.initiativeRecordId);
+		requirePortfolioAdministrator(caller);
+		const current = await context.getDataClient().Initiative
+			.select(['id', 'initiativeId', 'status'])
+			.where({ id: { eq: input.initiativeRecordId } })
+			.first(1)
+			.execute()
+			.then((records) => records[0]);
+		if (!current) reject('initiativeRecordId does not identify an existing Initiative.');
+		if (current.status === 'Archived') return { valid: true, initiative: current };
+		const changedAt = new Date();
+		const initiative = await context.getDataClient().Initiative.update(
+			{ id: current.id },
+			{ status: 'Archived', updatedAt: changedAt, updatedBy: auditActor(caller) },
+		);
+		const statusHistory = await context.getDataClient().StatusHistory.create({
+			initiative_id: current.id,
+			oldStatus: current.status,
+			newStatus: 'Archived',
+			changedAt,
+			changedByObjectId: caller.principalId ?? caller.email,
+			changedByDisplayName: caller.displayName ?? caller.email,
+			changedByUPN: caller.upn ?? caller.email,
+			reason: input.reason ?? 'Archived by Portfolio Administrator.',
+			notes: input.notes,
+		});
+		return { valid: true, initiative, statusHistory };
+	},
+	[],
+);
+
+udf.func(
+	'deleteInitiative',
+	async (input: InitiativeDeleteInput, context: RayfinContext<IdentifierDataSchema>): Promise<InitiativeDeleteResult> => {
+		const caller = await authorizeWrite(context, 'Initiative', 'Delete', input.initiativeRecordId);
+		requirePortfolioAdministrator(caller);
+		if (input.confirmation !== 'DELETE') reject('confirmation must be DELETE.');
+		const data = context.getDataClient();
+		const current = await data.Initiative
+			.select(['id', 'initiativeId'])
+			.where({ id: { eq: input.initiativeRecordId } })
+			.first(1)
+			.execute()
+			.then((records) => records[0]);
+		if (!current) reject('initiativeRecordId does not identify an existing Initiative.');
+		const deleted = {
+			StatusHistory: 0,
+			InitiativeAssignment: 0,
+			Dependency: 0,
+			MonthlyUpdate: 0,
+			StageHistory: 0,
+			Initiative: 0,
+		};
+		const statusHistory = await data.StatusHistory.where({ initiative_id: { eq: current.id } }).select(['id']).execute();
+		for (const record of statusHistory) {
+			await data.StatusHistory.delete({ id: record.id });
+			deleted.StatusHistory += 1;
+		}
+		const assignments = await data.InitiativeAssignment.where({ initiative_id: { eq: current.id } }).select(['id']).execute();
+		for (const record of assignments) {
+			await data.InitiativeAssignment.delete({ id: record.id });
+			deleted.InitiativeAssignment += 1;
+		}
+		const dependencies = await data.Dependency.select(['id', 'initiative_id', 'target_initiative_id']).execute();
+		for (const record of dependencies.filter((item) => item.initiative_id === current.id || item.target_initiative_id === current.id)) {
+			await data.Dependency.delete({ id: record.id });
+			deleted.Dependency += 1;
+		}
+		const monthlyUpdates = await data.MonthlyUpdate.where({ initiative_id: { eq: current.id } }).select(['id']).execute();
+		for (const record of monthlyUpdates) {
+			await data.MonthlyUpdate.delete({ id: record.id });
+			deleted.MonthlyUpdate += 1;
+		}
+		const stageHistory = await data.StageHistory.where({ initiative_id: { eq: current.id } }).select(['id']).execute();
+		for (const record of stageHistory) {
+			await data.StageHistory.delete({ id: record.id });
+			deleted.StageHistory += 1;
+		}
+		await data.Initiative.delete({ id: current.id });
+		deleted.Initiative = 1;
+		return { valid: true, initiativeId: current.initiativeId, deleted };
+	},
+	[],
+);
 
 udf.func(
 	'changeInitiativeStatus',
